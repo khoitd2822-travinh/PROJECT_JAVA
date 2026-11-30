@@ -25,19 +25,21 @@ local image.
 
 ## Telegram delivery
 
-Backend does not send a Telegram alert on the initial `alert` when its image is unavailable. On
-`alert-image`, it stores the key, creates a short-lived presigned URL, then sends the
-alert text and image as separate Telegram messages. Delivery state (text/image accepted,
-attempts, and result) is stored with the alert. A failed request is logged and can be
-retried by a redelivery, up to three attempts; successfully sent text is not repeated
-when retrying a failed image, and a successful event is never sent again.
+Backend sends the Telegram alert text as soon as it receives the `alert`. If the image
+is unavailable at that point, the text is still sent; when an `alert-image` arrives,
+the backend stores its key, creates a short-lived presigned URL, and sends the image
+separately. Delivery state (text/image accepted, attempts, and result) is stored with
+the alert. A failed request is logged and can be retried by a redelivery, up to three
+attempts; successfully sent text is not repeated when retrying a failed image, and a
+successfully sent image is never sent again.
 
-Configure the backend with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in
-`BackEnd/.env` (copy the format from `BackEnd/.env.example`). Spring Boot loads this
-file automatically when started from the `BackEnd` directory. Keep `.env` local and
-never commit or share it. Create a bot
-with Telegram's BotFather, then start a conversation with it (or add it to the target
-group) so Telegram accepts messages for that chat. Set `S3_PUBLIC_ENDPOINT` to the HTTPS
+Configure the backend with `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL`, and
+`TELEGRAM_WEBHOOK_SECRET` in `BackEnd/.env` (copy the format from
+`BackEnd/.env.example`). Spring Boot loads this file automatically when started from
+the `BackEnd` directory. Keep `.env` local and never commit or share it. Users link
+their Telegram chat through the web-generated code; no chat ID is entered manually.
+Create the bot with Telegram's BotFather and start a private conversation with it.
+Set `S3_PUBLIC_ENDPOINT` to the HTTPS
 S3-compatible endpoint that Telegram can reach; keep
 `S3_ENDPOINT` as the endpoint used internally by the backend and edge. Do not use
 `localhost` or a LAN-only address for the public endpoint. The authenticated test

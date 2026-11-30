@@ -174,10 +174,11 @@ public class BirdTrackingService {
         return state == null || state.getHouseId() == null ? "unknown" : state.getHouseId();
     }
 
-    /** One alert has at most three delivery attempts and at most one successful Telegram send. */
+    /** An alert gets at most three attempts; accepted text is not repeated while retrying its image. */
     private void notifyTelegramIfReady(BirdTrackingLog event) {
         if (!"THREAT_ALERT".equals(event.getEventType()) || event.isTelegramNotified()
-                || event.getTelegramAttempts() >= 3 || event.getSnapshotKey() == null) {
+                || event.getTelegramAttempts() >= 3
+                || (event.isTelegramTextNotified() && event.getSnapshotKey() == null)) {
             return;
         }
         String eventId = event.getEventId();
@@ -194,24 +195,16 @@ public class BirdTrackingService {
     }
 
     private void sendTelegramAlert(String eventId) {
+        boolean imageWasUnavailable = false;
         try {
             BirdTrackingLog event = repository.findByEventId(eventId).orElse(null);
             if (event == null || !"THREAT_ALERT".equals(event.getEventType())
-                    || event.isTelegramNotified() || event.getTelegramAttempts() >= 3
-                    || event.getSnapshotKey() == null) return;
+                    || event.isTelegramNotified() || event.getTelegramAttempts() >= 3) return;
 
+            imageWasUnavailable = event.getSnapshotKey() == null;
             event.setTelegramAttempts(event.getTelegramAttempts() + 1);
             event.setTelegramLastResult("Sending");
             repository.save(event);
-
-            String imageUrl = storageService.getPresignedImageUrl(event.getSnapshotKey());
-            if (imageUrl == null) {
-                event.setTelegramLastResult("S3 presigned URL unavailable");
-                repository.save(event);
-                log.warn("Cannot notify Telegram for eventId={} (attempt {})",
-                        eventId, event.getTelegramAttempts());
-                return;
-            }
 
             if (!event.isTelegramTextNotified()) {
                 if (!telegram.sendText(event.getDescription())) {
@@ -223,6 +216,22 @@ public class BirdTrackingService {
                 }
                 event.setTelegramTextNotified(true);
                 repository.save(event);
+            }
+
+            String snapshotKey = event.getSnapshotKey();
+            if (snapshotKey == null) {
+                event.setTelegramLastResult("alert text accepted; waiting for image");
+                repository.save(event);
+                return;
+            }
+
+            String imageUrl = storageService.getPresignedImageUrl(snapshotKey);
+            if (imageUrl == null) {
+                event.setTelegramLastResult("text accepted; S3 presigned URL unavailable");
+                repository.save(event);
+                log.warn("Cannot create Telegram image URL for eventId={} (attempt {})",
+                        eventId, event.getTelegramAttempts());
+                return;
             }
 
             boolean imageSent = telegram.sendImage(imageUrl);
@@ -247,6 +256,18 @@ public class BirdTrackingService {
             }
         } finally {
             telegramInFlight.remove(eventId);
+            if (imageWasUnavailable) {
+                try {
+                    repository.findByEventId(eventId)
+                            .filter(current -> current.getSnapshotKey() != null
+                                    && !current.isTelegramNotified()
+                                    && current.getTelegramAttempts() < 3)
+                            .ifPresent(this::notifyTelegramIfReady);
+                } catch (RuntimeException exception) {
+                    log.error("Could not re-check alert image for eventId={}: {}",
+                            eventId, exception.getClass().getSimpleName());
+                }
+            }
         }
     }
 

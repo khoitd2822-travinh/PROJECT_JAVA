@@ -93,4 +93,37 @@ class BirdTrackingServiceTest {
         verify(telegram, times(1)).sendText("Owl detected");
         verify(telegram, times(2)).sendImage("https://images.example/alert.jpg");
     }
+
+    @Test
+    void sendsAlertTextImmediatelyAndSendsImageLaterWithoutRepeatingText() {
+        when(repository.findByEventId(EVENT_ID)).thenReturn(Optional.empty(), Optional.of(event));
+        when(telegram.sendText("Owl detected")).thenReturn(true);
+        when(telegram.sendImage("https://images.example/alert.jpg")).thenReturn(true);
+
+        String alertPayload = """
+                {"eventId":"%s","class":"owl","confidence":0.9,"snapshotKey":null}
+                """.formatted(EVENT_ID);
+        service.process("swiftletcare/house-01/cam-01/alert", alertPayload);
+
+        assertEquals(1, queuedTasks.size());
+        queuedTasks.remove(0).run();
+        assertTrue(event.isTelegramTextNotified());
+        assertEquals(1, event.getTelegramAttempts());
+        assertEquals("alert text accepted; waiting for image", event.getTelegramLastResult());
+        verify(telegram, times(1)).sendText("Owl detected");
+        verify(telegram, never()).sendImage(any());
+
+        String imagePayload = """
+                {"eventId":"%s","snapshotKey":"alerts/2026-11-11/cam-01/%s.jpg"}
+                """.formatted(EVENT_ID, EVENT_ID);
+        service.process("swiftletcare/house-01/cam-01/alert-image", imagePayload);
+        assertEquals(1, queuedTasks.size());
+        queuedTasks.remove(0).run();
+
+        assertTrue(event.isTelegramTextNotified());
+        assertTrue(event.isTelegramNotified());
+        assertEquals(2, event.getTelegramAttempts());
+        verify(telegram, times(1)).sendText("Owl detected");
+        verify(telegram, times(1)).sendImage("https://images.example/alert.jpg");
+    }
 }
