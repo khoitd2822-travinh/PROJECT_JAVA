@@ -317,3 +317,61 @@ def try_start_docker_desktop() -> bool:
             return True
         time.sleep(2.0)
     return False
+
+
+def ensure_windows_firewall_rules() -> bool:
+    """
+    Mo cong TCP 1883 (EMQX) & UDP 41234 (Discovery) trong Windows Firewall neu chua co,
+    giup ESP32 / ESP32-CAM ket noi vao may nay ngay ca khi Wi-Fi dang o profile Public.
+    """
+    if platform.system() != "Windows":
+        return True
+
+    rules = [
+        ("SwiftletCare_MQTT_1883", "TCP", "1883"),
+        ("SwiftletCare_Discovery_41234", "UDP", "41234"),
+    ]
+    missing: list[tuple[str, str, str]] = []
+    for name, proto, port in rules:
+        try:
+            chk = subprocess.run(
+                ["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            if chk.returncode != 0:
+                missing.append((name, proto, port))
+        except Exception:
+            return False
+
+    if not missing:
+        return True
+
+    cmds = [
+        f"netsh advfirewall firewall add rule name={name} dir=in action=allow protocol={proto} localport={port} profile=any"
+        for name, proto, port in missing
+    ]
+    batch = " & ".join(cmds)
+    direct = subprocess.run(["cmd", "/c", batch], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if direct.returncode == 0:
+        print("[FIREWALL] Da mo cong LAN TCP 1883 & UDP 41234 cho ESP32.")
+        return True
+
+    if not sys.stdin.isatty():
+        print("[WARN] Chua mo duoc Windows Firewall tu dong (khong co TTY) -> neu ESP32 bao MQTT state=-2, chay CMD quyen Admin hoac chuyen mang sang Private.")
+        return False
+
+    print("[FIREWALL] Dang mo UAC Windows de cap quyen LAN MQTT (1883/41234) cho ESP32 (bam Yes)...")
+    ps = f"$p = Start-Process cmd -ArgumentList '/c {batch}' -Verb RunAs -PassThru -Wait; exit $p.ExitCode"
+    try:
+        uac = subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=35)
+        if uac.returncode == 0:
+            print("[FIREWALL] Da mo cong LAN TCP 1883 & UDP 41234 cho ESP32.")
+            return True
+    except Exception:
+        pass
+
+    print("[WARN] Chua mo duoc Windows Firewall tu dong -> neu ESP32 bao MQTT state=-2, hay chuyen mang sang Private.")
+    return False
+

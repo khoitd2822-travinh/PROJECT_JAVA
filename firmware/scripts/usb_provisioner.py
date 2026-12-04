@@ -13,12 +13,15 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 
 CFG_PREFIX = "__SWIFTLET_CFG__:"
 INFO_PREFIX = "__SWIFTLET_INFO__:"
 OK_PREFIX = "__SWIFTLET_OK__:"
+ESP32_USB_VIDS = ("VID_10C4", "VID_1A86", "VID_0403", "VID_303A")
 
 
 @dataclass
@@ -30,6 +33,7 @@ class UsbDeviceResult:
     ip: str | None = None
     message: str = ""
     raw_info: dict = field(default_factory=dict)
+    suggested_target: str | None = None  # "main", "cam", "unknown", or None
 
 
 def detect_windows_usb_uart_issues() -> list[str]:
@@ -114,6 +118,68 @@ def _extract_ip_from_log(line: str) -> str | None:
     return None
 
 
+def _port_hwid(port: str) -> str:
+    try:
+        import serial.tools.list_ports as lp
+    except ImportError:
+        return ""
+    for p in lp.comports():
+        if p.device == port:
+            return p.hwid or ""
+    return ""
+
+
+def classify_serial_logs(logs: list[str], hwid: str = "") -> str | None:
+    """
+    Phan loai bo mach khi khong phan hoi __SWIFTLET_INFO__ (vi du firmware cu):
+    tra ve 'main', 'cam', 'unknown' (chip ESP32 chua co firmware SwiftletCare), hoac None.
+    """
+    joined = "\n".join(logs)
+    upper = joined.upper()
+    if any(tok in upper for tok in ("[ESP32-CAM]", "ESP32_CAM", "CAM_HAL", "OV2640", "ESP_CAMERA", "SWIFTLET-CAM")):
+        return "cam"
+    if any(tok in upper for tok in ("[SENSOR]", "SHT31", "BH1750", "SWIFTLET/", "[WEB] STARTED", "[MQTT]", "FAN_SMOKE", "GASRAW")):
+        return "main"
+
+    rom_tokens = ("ETS ", "RST:0X", "BOOT:0X", "CONFIGSIP:", "ESP-ROM:", "BROWNOUT DETECTOR")
+    if any(tok in upper for tok in rom_tokens):
+        return "unknown"
+    return None
+
+
+def _select_unused_drive_letter(used_drives: set[str] | None = None) -> str | None:
+    if used_drives is None:
+        used_drives = {d.upper().rstrip("\\/") for d in getattr(os, "listdrives", lambda: [])()}
+    for letter in "ZYXWVUTSRQPONM":
+        candidate = f"{letter}:"
+        if candidate not in used_drives and not Path(candidate + "\\").exists():
+            return candidate
+    return None
+
+
+@contextmanager
+def _ascii_workspace(repo_root: Path):
+    """Map thu muc co dau tieng Viet/Unicode tren Windows sang o dia tam (subst) de xtensa-ld khong loi."""
+    repo_str = str(repo_root)
+    if platform.system() != "Windows" or repo_str.isascii():
+        yield repo_root
+        return
+
+    drive = _select_unused_drive_letter()
+    if not drive:
+        yield repo_root
+        return
+
+    res = subprocess.run(["subst", drive, repo_str], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if res.returncode != 0:
+        yield repo_root
+        return
+    try:
+        yield Path(f"{drive}\\")
+    finally:
+        subprocess.run(["subst", drive, "/D"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def probe_and_provision_port(
     port: str,
     description: str,
@@ -158,6 +224,7 @@ def probe_and_provision_port(
         info: dict | None = None
         brownout_hits = 0
         discovered_ip: str | None = None
+        observed_logs: list[str] = []
 
         # Gui IDENTIFY toi da 2 lan (tranh truong hop bo dang boot lai khi mo cong USB)
         for attempt in range(2):
@@ -169,6 +236,8 @@ def probe_and_provision_port(
                 if not raw_line:
                     continue
                 line = raw_line.decode("utf-8", errors="replace").strip()
+                if line:
+                    observed_logs.append(line)
                 if "POWERON_RESET" in line or "rst:0x1" in line:
                     brownout_hits += 1
                     if brownout_hits >= 2:
@@ -189,10 +258,46 @@ def probe_and_provision_port(
                 break
 
         if info is None:
+            hwid = _port_hwid(port)
+            suggested = classify_serial_logs(observed_logs, hwid)
+            if suggested is None and any(v in hwid.upper() for v in ESP32_USB_VIDS):
+                # Reset nhe qua RTS de doc boot log hoac thu IDENTIFY them 1 lan
+                try:
+                    ser.dtr = False
+                    ser.rts = True
+                    time.sleep(0.08)
+                    ser.rts = False
+                    boot_deadline = time.monotonic() + 1.4
+                    sent_id = False
+                    while time.monotonic() < boot_deadline:
+                        if not sent_id and boot_deadline - time.monotonic() < 0.7:
+                            ser.write(build_identify_command().encode("utf-8"))
+                            ser.flush()
+                            sent_id = True
+                        raw_line = ser.readline()
+                        if not raw_line:
+                            continue
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if line:
+                            observed_logs.append(line)
+                        parsed = _parse_prefixed_json(line, INFO_PREFIX)
+                        if parsed:
+                            info = parsed
+                            break
+                        ip_hit = _extract_ip_from_log(line)
+                        if ip_hit:
+                            discovered_ip = ip_hit
+                    if info is None:
+                        suggested = classify_serial_logs(observed_logs, hwid)
+                except Exception:
+                    pass
+
+        if info is None:
             return UsbDeviceResult(
                 port=port,
                 description=description,
                 status="unrecognized",
+                suggested_target=suggested,
                 message="Chua phan hoi giao thuc SwiftletCare (co the la firmware cu hoac thiet bi khac).",
             )
 
@@ -294,12 +399,20 @@ def provision_all_usb_devices(
 
 
 def flash_firmware(repo_root: Path, target: str, port: str | None = None) -> int:
-    fw_dir = repo_root / "firmware" / ("esp32-main" if target == "main" else "esp32-cam")
-    cmd = [sys.executable, "-m", "platformio", "run", "-t", "upload"]
-    if port:
-        cmd.extend(["--upload-port", port])
-    proc = subprocess.run(cmd, cwd=str(fw_dir))
-    return proc.returncode
+    sub = "esp32-main" if target == "main" else "esp32-cam"
+    env = os.environ.copy()
+    if platform.system() == "Windows" and not str(Path.home()).isascii():
+        ascii_pio = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "SwiftletCare" / "platformio"
+        ascii_pio.mkdir(parents=True, exist_ok=True)
+        env.setdefault("PLATFORMIO_CORE_DIR", str(ascii_pio))
+
+    with _ascii_workspace(repo_root) as safe_root:
+        fw_dir = safe_root / "firmware" / sub
+        cmd = [sys.executable, "-m", "platformio", "run", "-t", "upload"]
+        if port:
+            cmd.extend(["--upload-port", port])
+        proc = subprocess.run(cmd, cwd=str(fw_dir), env=env)
+        return proc.returncode
 
 
 if __name__ == "__main__":

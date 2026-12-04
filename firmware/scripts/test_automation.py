@@ -33,6 +33,8 @@ class AutomationTests(unittest.TestCase):
     def test_virtual_interface_filter(self) -> None:
         self.assertTrue(slc.is_virtual_interface("vEthernet (DockerNAT)"))
         self.assertTrue(slc.is_virtual_interface("Tailscale Tunnel"))
+        self.assertTrue(slc.is_virtual_interface("Radmin VPN"))
+        self.assertTrue(slc.is_virtual_interface("CloudflareWARP"))
         self.assertFalse(slc.is_virtual_interface("Wi-Fi"))
         self.assertFalse(slc.is_virtual_interface("en0"))
 
@@ -220,6 +222,29 @@ class AutomationTests(unittest.TestCase):
             relay_srv.server_close()
             up_srv.shutdown()
             up_srv.server_close()
+
+    def test_classify_serial_logs_for_auto_upgrade(self) -> None:
+        self.assertEqual(
+            usb_prov.classify_serial_logs(["[SENSOR] SHT31=OK BH1750=OK", "[MQTT] state=-2"]),
+            "main",
+        )
+        self.assertEqual(
+            usb_prov.classify_serial_logs(["[ESP32-CAM] Starting SwiftletCare Camera firmware..."]),
+            "cam",
+        )
+        self.assertEqual(
+            usb_prov.classify_serial_logs(["ets Jul 29 2019 12:21:46", "rst:0x1 (POWERON_RESET),boot:0x13"]),
+            "unknown",
+        )
+        self.assertIsNone(usb_prov.classify_serial_logs(["OK", "AT+READY"]))
+
+    def test_ascii_workspace_drive_selection(self) -> None:
+        self.assertEqual(usb_prov._select_unused_drive_letter({"Z:", "Y:"}), "X:")
+        unicode_dir = Path(r"C:\Users\zphuo\OneDrive\Tài liệu\PROJECT_JAVA")
+        if unicode_dir.exists():
+            with usb_prov._ascii_workspace(unicode_dir) as mapped:
+                self.assertTrue(str(mapped).isascii())
+                self.assertTrue((mapped / "README.md").exists())
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import getpass
 import http.server
 import ipaddress
 import json
@@ -677,12 +678,19 @@ def print_check_report(net: dict[str, object]) -> None:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(line_buffering=True)
+        except Exception:
+            pass
+
     parser = argparse.ArgumentParser(description="Khoi dong toan bo he thong SwiftletCare chi voi 1 lenh.")
     parser.add_argument("--broker-host", help="Ghi de IP LAN MQTT broker")
     parser.add_argument("--broker-port", type=int, default=1883, help="Cong MQTT (mac dinh 1883)")
     parser.add_argument("--wifi-ssid", help="Ghi de ten Wi-Fi")
     parser.add_argument("--wifi-password", help="Ghi de mat khau Wi-Fi")
     parser.add_argument("--flash", choices=["main", "cam", "all"], help="Bien dich & nap firmware qua PlatformIO truoc khi chay")
+    parser.add_argument("--no-auto-flash", action="store_true", help="Khong tu dong nang cap bo mach dang chay firmware cu")
     parser.add_argument("--restart", action="store_true", help="Khoi dong lai BackEnd/FrontEnd/Camera neu cong 8080/3000/8090 dang chiem")
     parser.add_argument("--no-docker", action="store_true", help="Khong tu dong goi docker compose up -d")
     parser.add_argument("--no-ai", action="store_true", help="Khong khoi chay AI Edge")
@@ -713,25 +721,58 @@ def main() -> int:
         eb.ensure_python_requirements(SCRIPTS_DIR / "requirements.txt", ("serial",), "USB Serial (pyserial)")
         eb.ensure_missing_windows_usb_drivers()
 
+    effective_ssid = args.wifi_ssid
+    effective_pw = args.wifi_password
+    if (
+        not args.skip_usb
+        and sys.stdin.isatty()
+        and usb_prov.list_candidate_ports()
+        and (
+            net.get("wifi_ssid") == "Wokwi-GUEST"
+            or net.get("pw_source") == "khong lay duoc tu dong (de trong)"
+        )
+    ):
+        print("\n[Wi-Fi] PC dang dung mang day (Ethernet) hoac chua doc duoc mat khau Wi-Fi cho ESP32.")
+        if effective_ssid is None and net.get("wifi_ssid") == "Wokwi-GUEST":
+            entered_ssid = input("        Nhap ten Wi-Fi (SSID) cho ESP32 (Enter = giu 'Wokwi-GUEST'): ").strip()
+            if entered_ssid:
+                effective_ssid = entered_ssid
+        chosen_ssid = effective_ssid or str(net.get("wifi_ssid") or "")
+        if effective_pw is None and chosen_ssid != "Wokwi-GUEST":
+            try:
+                effective_pw = getpass.getpass(f"        Nhap mat khau Wi-Fi '{chosen_ssid}' (Enter = mang mo): ")
+            except Exception:
+                effective_pw = None
+
+    sync_net = slc.resolve_local_network(
+        broker_host=args.broker_host,
+        broker_port=args.broker_port,
+        wifi_ssid=effective_ssid,
+        wifi_password=effective_pw,
+        interactive=False,
+        auto_confirm=True,
+    )
     slc.auto_sync_local_config(
         broker_host=args.broker_host,
         broker_port=args.broker_port,
-        wifi_ssid=args.wifi_ssid,
-        wifi_password=args.wifi_password,
+        wifi_ssid=effective_ssid,
+        wifi_password=effective_pw,
         interactive=False,
         auto_confirm=True,
         check_broker_conn=False,
         quiet=False,
     )
 
-    broker_host = str(net["broker_host"])
-    broker_port = int(net["broker_port"])
-    wifi_ssid = str(net["wifi_ssid"])
-    wifi_password = str(net["wifi_password"])
+    broker_host = str(sync_net["broker_host"])
+    broker_port = int(sync_net["broker_port"])
+    wifi_ssid = str(sync_net["wifi_ssid"])
+    wifi_password = str(sync_net["wifi_password"])
 
-    # 2. Docker ha tang
+    # 2. Docker ha tang & Windows Firewall
     if not ensure_docker_ready(args.no_docker):
         return 1
+    if not args.no_docker or not args.skip_usb:
+        eb.ensure_windows_firewall_rules()
 
     # 3. UDP Discovery + USB Provisioning / Flash (ESP32-Main + ESP32-CAM dong thoi)
     stop_event = threading.Event()
@@ -767,6 +808,32 @@ def main() -> int:
             if not usb_results:
                 print("[USB] Khong thay cong COM/Serial ESP32 nao dang cam (se dung UDP discovery/LAN hien co).")
             for r in usb_results:
+                if r.status == "unrecognized" and not args.no_auto_flash:
+                    flash_target: str | None = r.suggested_target if r.suggested_target in ("main", "cam") else None
+                    if flash_target:
+                        print(f"[USB:{r.port}] Phat hien firmware cu ({flash_target}) -> tu dong nang cap qua PlatformIO...")
+                    elif r.suggested_target == "unknown" and sys.stdin.isatty():
+                        choice = input(
+                            f"[USB:{r.port}] Chip ESP32 chua co firmware SwiftletCare. Nap: [1] esp32-main, [2] esp32-cam, [Enter] bo qua: "
+                        ).strip()
+                        flash_target = {"1": "main", "2": "cam"}.get(choice)
+
+                    if flash_target and eb.ensure_platformio_installed():
+                        rc = usb_prov.flash_firmware(ROOT_DIR, flash_target, port=r.port)
+                        if rc == 0:
+                            time.sleep(1.5)
+                            r = usb_prov.probe_and_provision_port(
+                                r.port,
+                                r.description,
+                                wifi_ssid=wifi_ssid,
+                                wifi_password=wifi_password,
+                                broker_host=broker_host,
+                                broker_port=broker_port,
+                                force=True,
+                            )
+                        else:
+                            print(f"[FLASH] Nap {flash_target} tren {r.port} that bai (ma loi {rc}).")
+
                 print(f"[USB:{r.port}] ({r.status}, role={r.role or 'unknown'}) {r.message}")
                 if r.role == "esp32-cam" and r.ip:
                     cam_ip = r.ip
