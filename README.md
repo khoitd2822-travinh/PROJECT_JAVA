@@ -217,19 +217,6 @@ Một số giới hạn hiện tại:
 
 **Hướng phát triển:** quản lý nhiều nhà yến, cấu hình ngưỡng tập trung, bổ sung phản hồi phần cứng, phân tích âm thanh và hoàn thiện đánh giá thực nghiệm.
 
----
-
-## 📚 Tài liệu liên quan
-
-- [Hướng dẫn Backend](BackEnd/README.md)
-- [Giao thức MQTT](docs/mqtt-topics.md)
-- [Cấu hình Docker](docker/docker-compose.yml)
-- [Firmware ESP32 chính](firmware/esp32-main/)
-- [Firmware ESP32-CAM](firmware/esp32-cam/)
-- [Chương trình AI](ai/src/main.py)
-
----
-
 <div align="center">
 
 **SwiftletCare — Kết nối dữ liệu, tự động hóa môi trường và hỗ trợ giám sát nhà yến.**
