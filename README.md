@@ -1,105 +1,237 @@
-# SwiftletCare — Smart Swiftlet House Monitoring & Control System
+<div align="center">
 
-Monorepo for SwiftletCare (`BackEnd` Spring Boot + `FrontEnd` Next.js + `ai` Edge YOLOv8/ByteTrack + `firmware` ESP32 / ESP32-CAM + `docker` EMQX/TimescaleDB/Redis/S3).
+# 🐦 SwiftletCare
 
-## Structure
+### Hệ thống tự động hóa điều khiển môi trường và giám sát sức khỏe nhà yến đa phương thức
 
-- `docker/` — EMQX (`1883`, `8083`, `18083`), TimescaleDB (`5432`), Redis (`6379`), Zenko S3 (`9000`)
-- `BackEnd/` — Spring Boot 3.3 (Java 21) REST API, STOMP WebSocket, MQTT consumers/publishers, Telegram bot notifications
-- `FrontEnd/` — Next.js 14 dashboard
-- `ai/` — Python YOLOv8 + ByteTrack bird counter & predator alert pipeline (`ai/src/main.py`)
-- `firmware/esp32-main/` — ESP32 telemetry & relay actuation (`ESP32_ZONE_1`: SHT31, BH1750, MQ135, 5 relay channels)
-- `firmware/esp32-cam/` — ESP32-CAM HTTP + MJPEG live video stream (`:80/` UI, `:81/stream`, mDNS `swiftlet-cam.local`)
-- `firmware/scripts/` — Cross-platform Wi-Fi & LAN IP auto-detection (`setup_local_config.py`, PlatformIO `pio_auto_local_config.py`)
+_An Automated Environmental Control and Multi-Modal Health Monitoring System for Swiftlet Farming_
 
-## Quick Start (1 Command — Any Machine)
+![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.3.4-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-14-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Python](https://img.shields.io/badge/Python_AI-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![ESP32](https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
 
-Plug in your **ESP32-Main** and **ESP32-CAM** (USB cables or Wi-Fi/LAN) and start the entire stack with a single command:
+**Giám sát môi trường · Điều khiển thiết bị · Camera AI · Đếm chim vào/ra · Cảnh báo Telegram**
 
-- **Windows (Double-click / CMD / PowerShell):**
-  ```cmd
-  start.bat
-  ```
-  *(or in PowerShell: `.\start.ps1`)*
-- **Linux / macOS:**
-  ```bash
-  ./start.sh
-  ```
-- **Or cross-platform directly:**
-  ```bash
-  python start_system.py             # auto-bootstrap missing deps, sync ESP32 + CAM, start stack & live camera, open http://localhost:3000
-  python start_system.py --check     # inspect status of tools, drivers, network, Docker, BackEnd, FrontEnd, USB ports
-  python start_system.py --restart   # restart BackEnd (:8080), FrontEnd (:3000), and Camera (:8090)
-  python start_system.py --flash all # compile & upload firmware + auto-start everything
-  ```
-
-Adaptive bootstrap & zero-reflash plug-and-play:
-1. **Adaptive setup:** `start.bat` / `start_system.py` checks what the current machine has vs misses: missing Python/Java 21/Node.js/Python packages (`pyserial`, `ai/requirements.txt`, PlatformIO when flashing) or Windows Error 28 USB-UART drivers (CP210x/CH340/FTDI via Microsoft Update Catalog), Windows Firewall LAN rules (`1883/TCP`, `41234/UDP`), or stopped Docker Desktop are handled automatically; anything already installed is skipped immediately.
-2. **Simultaneous ESP32-Main + ESP32-CAM sync & legacy auto-upgrade:** Both `esp32-main` and `esp32-cam` persist `wifi_ssid`, `wifi_password`, and `mqtt_host` in ESP32 NVS (`Preferences`) and listen on USB Serial (`115200`) for `__SWIFTLET_CFG__` updates (~2s without recompiling). If a plugged-in board still runs older SwiftletCare firmware (`unrecognized` by `__SWIFTLET_CFG__` but outputting `[SENSOR]`/`cam_hal` logs), `start.bat` automatically compiles and upgrades that board's firmware (even from non-ASCII Windows/OneDrive folders via temporary `subst` mapping), then provisions Wi-Fi & LAN IP immediately; on Ethernet-only PCs or macOS without saved Wi-Fi keys, it prompts once for Wi-Fi credentials and saves them locally.
-3. **Auto-discovery & auto-open camera:** `esp32-main` broadcasts `SWIFTLET_DISCOVER_MQTT` on UDP port `41234`, `esp32-cam` advertises `swiftlet-cam.local` + `:80/status` + `:81/stream` (discovered via USB, mDNS, or LAN `/status` scan), `:8090/stream` fans out live video to multiple viewers over a single camera socket (running Edge AI if `ai/models/best.pt` is present or shared raw MJPEG relay otherwise), and the Web Dashboard (`http://localhost:3000`) automatically connects to the live camera feed on load.
+</div>
 
 ---
 
-## Step-by-Step Manual Run (if needed)
+## 📖 Giới thiệu
 
-### 1. Start Infrastructure (Docker)
+**SwiftletCare** là dự án kết hợp **IoT và trí tuệ nhân tạo**, hỗ trợ theo dõi môi trường và hoạt động trong nhà yến trên một nền tảng web.
 
-```bash
-cd docker
-docker compose up -d
+Hệ thống thu thập dữ liệu cảm biến, điều khiển thiết bị tự động hoặc thủ công, đồng thời sử dụng camera AI để đếm chim vào/ra và phát hiện một số đối tượng nguy cơ như **cú, chuột, rắn**.
+
+Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lịch sử vận hành và hỗ trợ người quản lý tiếp nhận cảnh báo kịp thời.
+
+> Phiên bản hiện tại tập trung vào giám sát môi trường và hình ảnh. Phân tích âm thanh, chẩn đoán bệnh và ứng dụng mobile hoàn chỉnh là các hướng phát triển tiếp theo.
+
+---
+
+## ✨ Tính năng nổi bật
+
+### 🌡️ Giám sát môi trường
+
+- Theo dõi nhiệt độ, độ ẩm, ánh sáng và giá trị khí thô.
+- Hiển thị dữ liệu mới nhất và biểu đồ lịch sử.
+- Nhận biết thiết bị mất kết nối hoặc dữ liệu đã cũ.
+- Lưu dữ liệu cảm biến theo thời gian bằng TimescaleDB.
+
+### ⚙️ Điều khiển thiết bị
+
+- Điều khiển quạt thông gió, quạt hút khói, phun sương, sưởi và còi.
+- Hỗ trợ **ON/OFF/AUTO/MANUAL** cho từng đầu ra.
+- Chạy quy tắc tự động trực tiếp trên ESP32.
+- Theo dõi lệnh bằng mã riêng, thời hạn và phản hồi **ACK**.
+- Kiểm tra lệnh trùng và từ chối lệnh hết hạn.
+
+### 📷 Camera AI
+
+- Xem video có khung nhận diện và đường đếm.
+- Nhận diện, theo dõi và đếm chim đi qua đường đếm.
+- Phát hiện đối tượng nguy cơ và lưu ảnh sự kiện.
+- Tra cứu lịch sử, lọc sự kiện và xem ảnh đính kèm.
+
+### 🔔 Cảnh báo và tài khoản
+
+- Đăng ký, đăng nhập bằng email.
+- Xác thực JWT và kiểm tra vai trò người dùng.
+- Liên kết tài khoản Telegram để nhận cảnh báo.
+- Cấp đường dẫn xem ảnh có thời hạn.
+
+---
+
+## 🏗️ Kiến trúc hệ thống
+
+```text
+   Cảm biến môi trường                    ESP32-CAM
+           │                                  │
+           ▼                                  ▼
+      ESP32 chính                         Python AI
+       │       │                         │         │
+       │       └── Điều khiển đầu ra     │         └── Video AI
+       │                                 │                 │
+       └──────────── MQTT ───────────────┘                 │
+                       │                                   │
+                       ▼                                   │
+                Spring Boot Backend                        │
+                 │       │       │                         │
+                 ▼       ▼       ▼                         │
+            TimescaleDB Redis  Kho ảnh S3                   │
+                       │                                   │
+                       ▼                                   ▼
+                  Web Dashboard ◄──────────────────────────┘
+                       │
+                 Theo dõi / Điều khiển
+
+       Backend ── Cảnh báo ──► Telegram
 ```
 
-TimescaleDB automatically runs `docker/timescaledb/init-scripts/01_init_hypertables.sql` on first database initialization.
+**ESP32 chính** phụ trách cảm biến và điều khiển. **ESP32-CAM** cung cấp hình ảnh, còn **Python AI** thực hiện nhận diện và đếm. Backend quản lý dữ liệu, lệnh và thông báo; dashboard tập trung các chức năng cho người dùng.
 
-### 2. Automatic Wi-Fi & LAN Config for Firmware
+---
 
-Never hardcode Wi-Fi passwords or personal LAN IPs in Git-tracked headers.
+## 🧰 Công nghệ sử dụng
 
-- **Automatic on build:** Running `pio run` (or `pio run -t upload`) inside `firmware/esp32-main` or `firmware/esp32-cam` automatically triggers `firmware/scripts/pio_auto_local_config.py` before compilation to detect your active LAN IP and Wi-Fi SSID (plus saved OS Wi-Fi key on Windows/Linux) and write git-ignored `config.local.h` / `wifi_config.local.h`.
-- **Manual / pre-check:**
-  ```bash
-  python firmware/scripts/setup_local_config.py --check
-  python firmware/scripts/setup_local_config.py --yes
-  ```
-- **CI / Wokwi / explicit override:** Set `CI=true` or `SWIFTLET_SKIP_AUTO_CONFIG=1`, or pass `-DWIFI_SSID=...` / `-DMQTT_HOST=...` in PlatformIO `build_flags`.
+| Thành phần                  | Công nghệ                                              |
+| --------------------------- | ------------------------------------------------------ |
+| **Frontend**                | Next.js 14, React, TypeScript, Tailwind CSS, Recharts  |
+| **Backend**                 | Java 21, Spring Boot, Spring Security, Spring Data JPA |
+| **Database**                | PostgreSQL, TimescaleDB                                |
+| **Dữ liệu mới nhất**        | Redis                                                  |
+| **Giao tiếp thiết bị**      | MQTT, EMQX                                             |
+| **Kênh cập nhật trực tiếp** | Spring WebSocket, STOMP                                |
+| **AI**                      | Python, Ultralytics YOLO, ByteTrack, OpenCV            |
+| **Firmware**                | C++, Arduino framework, PlatformIO                     |
+| **Lưu ảnh**                 | Zenko CloudServer tương thích S3, MinIO SDK            |
+| **Thông báo**               | Telegram Bot API                                       |
+| **Hạ tầng local**           | Docker Compose                                         |
 
-### 3. BackEnd
+---
 
-```bash
-cd BackEnd
-cp .env.example .env   # add Telegram tokens if needed; ACTUATION_ENABLED defaults to true
-./mvnw spring-boot:run
+## 🔌 Phần cứng
+
+| Thành phần        | Vai trò                                           |
+| ----------------- | ------------------------------------------------- |
+| **ESP32 chính**   | Đọc cảm biến, giao tiếp MQTT và điều khiển đầu ra |
+| **ESP32-CAM**     | Cung cấp ảnh và video qua mạng                    |
+| **SHT31**         | Đo nhiệt độ, độ ẩm                                |
+| **BH1750**        | Đo ánh sáng                                       |
+| **MQ135**         | Cung cấp giá trị khí dạng ADC thô                 |
+| **Module đầu ra** | Điều khiển các thiết bị môi trường                |
+
+Điều khiển tự động nằm trên ESP32 nên có thể tiếp tục hoạt động khi mất kết nối Backend, nếu bo mạch và cảm biến vẫn hoạt động.
+
+---
+
+## 📂 Cấu trúc mã nguồn
+
+```text
+PROJECT_JAVA/
+├── BackEnd/              # Xử lý nghiệp vụ, dữ liệu và thông báo
+├── FrontEnd/             # Dashboard quản lý
+├── ai/                   # Camera AI, đếm chim và cảnh báo
+├── firmware/
+│   ├── esp32-main/       # Firmware cảm biến và điều khiển
+│   ├── esp32-cam/        # Firmware camera
+│   └── scripts/          # Công cụ cấu hình và nạp firmware
+├── docker/               # MQTT, database, Redis và kho ảnh
+├── docs/                 # Tài liệu kỹ thuật
+├── MobileApp/            # Khung phát triển ứng dụng mobile
+├── start_system.py       # Điều phối khởi động local
+├── start.bat
+├── start.ps1
+└── start.sh
 ```
 
-Run isolated unit/smoke tests (uses in-memory H2 + mocked MQTT inbound adapters, safe even while another local BackEnd instance is connected to EMQX):
+---
 
-```bash
-cd BackEnd
-./mvnw test
+## 🚀 Khởi chạy cơ bản
+
+### Yêu cầu
+
+- Java JDK 21.
+- Node.js 20 và npm.
+- Python 3.10 trở lên.
+- Docker và Docker Compose.
+- PlatformIO nếu cần biên dịch hoặc nạp firmware.
+- Model phù hợp tại `ai/models/best.pt` để chạy nhận diện.
+
+### Khởi động hệ thống
+
+Tại thư mục gốc của project:
+
+**Windows:**
+
+```powershell
+.\start.bat
 ```
 
-### 4. FrontEnd
+**Linux/macOS:**
 
 ```bash
-cd FrontEnd
-npm install
-npm run dev
+bash start.sh
 ```
 
-### 5. AI Edge Pipeline
-
-Place your trained weights at `ai/models/best.pt`, then:
+**Hoặc chạy trực tiếp:**
 
 ```bash
-pip install -r ai/requirements.txt
-cd ai/src
-python main.py
+python start_system.py
 ```
 
-By default `main.py` connects to `swiftlet-cam.local:81/stream` (mDNS from ESP32-CAM); set `CAMERA_IP` or `MQTT_HOST` (see `ai/.env.example`) to override.
+Kiểm tra môi trường:
 
-## Hardware Notes
+```bash
+python start_system.py --check
+```
 
-- **Windows path encoding:** On Windows, compile PlatformIO from an ASCII folder path (e.g. `C:\swiftlet-care\PROJECT_JAVA`) so `xtensa-esp32-elf-ld` does not fail on Unicode characters in OneDrive/user folders.
-- **USB-UART driver (`CP2102` Error 28):** Install Silicon Labs CP210x Universal Windows Driver if Device Manager shows no COM port.
-- **ESP32 boot loop (`POWERON_RESET` / brownout):** Use a short shielded data USB cable plugged directly into a motherboard USB port or powered 5V supply.
+Trình khởi động hỗ trợ chuẩn bị dịch vụ và cấu hình thiết bị. Cần thiết lập thông tin môi trường phù hợp; khả năng tự động phụ thuộc máy chạy, mạng và phần cứng.
+
+### Địa chỉ mặc định
+
+| Thành phần | Địa chỉ                               |
+| ---------- | ------------------------------------- |
+| Dashboard  | `http://localhost:3000`               |
+| Backend    | `http://localhost:8080`               |
+| Video AI   | `http://127.0.0.1:8090/stream`        |
+| Camera gốc | `http://swiftlet-cam.local:81/stream` |
+
+Thông tin cấu hình tham khảo tại `BackEnd/.env.example` và `ai/.env.example`. Không đưa token, mật khẩu hoặc khóa truy cập thật lên repository.
+
+---
+
+## 📌 Hiện trạng và hướng phát triển
+
+Hệ thống đã có các luồng xử lý cảm biến, điều khiển có ACK, camera AI, lịch sử ảnh và Telegram. Mức độ ổn định phần cứng, độ chính xác AI và độ trễ cần được đánh giá qua thử nghiệm thực tế.
+
+Một số giới hạn hiện tại:
+
+- Nhiều luồng còn giới hạn nhà yến và khu vực `1/1`.
+- Giá trị khí là **ADC thô**, chưa phải CO₂ ppm đã hiệu chuẩn.
+- Ngưỡng tự động nằm trong firmware; chưa sử dụng PID.
+- ACK chưa xác nhận hoạt động vật lý của tải.
+- Chưa hoàn thiện xử lý âm thanh và ứng dụng mobile.
+
+**Hướng phát triển:** quản lý nhiều nhà yến, cấu hình ngưỡng tập trung, bổ sung phản hồi phần cứng, phân tích âm thanh và hoàn thiện đánh giá thực nghiệm.
+
+---
+
+## 📚 Tài liệu liên quan
+
+- [Hướng dẫn Backend](BackEnd/README.md)
+- [Giao thức MQTT](docs/mqtt-topics.md)
+- [Cấu hình Docker](docker/docker-compose.yml)
+- [Firmware ESP32 chính](firmware/esp32-main/)
+- [Firmware ESP32-CAM](firmware/esp32-cam/)
+- [Chương trình AI](ai/src/main.py)
+
+---
+
+<div align="center">
+
+**SwiftletCare — Kết nối dữ liệu, tự động hóa môi trường và hỗ trợ giám sát nhà yến.**
+
+</div>
