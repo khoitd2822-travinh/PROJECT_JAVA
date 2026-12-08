@@ -28,11 +28,11 @@ public class BirdTrackingLog {
     private Integer outCount;
     private Integer currentCount;
     private String snapshotKey;
-    private boolean telegramTextNotified;
-    private boolean telegramNotified;
-    private int telegramAttempts;
+    private boolean discordTextNotified;
+    private boolean discordNotified;
+    private int discordAttempts;
     @Column(length = 500)
-    private String telegramLastResult;
+    private String discordLastResult;
 
     private int birdCount;      // Số lượng chim đếm được qua AI camera
     private String eventType;   // "INFO_COUNT" hoặc "THREAT_ALERT"

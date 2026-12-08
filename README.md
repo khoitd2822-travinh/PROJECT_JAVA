@@ -13,7 +13,7 @@ _An Automated Environmental Control and Multi-Modal Health Monitoring System for
 ![Python](https://img.shields.io/badge/Python_AI-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![ESP32](https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
 
-**Giám sát môi trường · Điều khiển thiết bị · Camera AI · Đếm chim vào/ra · Cảnh báo Telegram**
+**Giám sát môi trường · Điều khiển thiết bị · Camera AI · Đếm chim vào/ra · Cảnh báo Discord**
 
 </div>
 
@@ -59,7 +59,7 @@ Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lị
 
 - Đăng ký, đăng nhập bằng email.
 - Xác thực JWT và kiểm tra vai trò người dùng.
-- Liên kết tài khoản Telegram để nhận cảnh báo.
+- Liên kết tài khoản Discord để nhận cảnh báo.
 - Cấp đường dẫn xem ảnh có thời hạn.
 
 ---
@@ -87,7 +87,7 @@ Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lị
                        │
                  Theo dõi / Điều khiển
 
-       Backend ── Cảnh báo ──► Telegram
+       Backend ── Cảnh báo ──► Discord
 ```
 
 **ESP32 chính** phụ trách cảm biến và điều khiển. **ESP32-CAM** cung cấp hình ảnh, còn **Python AI** thực hiện nhận diện và đếm. Backend quản lý dữ liệu, lệnh và thông báo; dashboard tập trung các chức năng cho người dùng.
@@ -107,7 +107,7 @@ Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lị
 | **AI**                      | Python, Ultralytics YOLO, ByteTrack, OpenCV            |
 | **Firmware**                | C++, Arduino framework, PlatformIO                     |
 | **Lưu ảnh**                 | Zenko CloudServer tương thích S3, MinIO SDK            |
-| **Thông báo**               | Telegram Bot API                                       |
+| **Thông báo**               | Discord Bot API (JDA)                                  |
 | **Hạ tầng local**           | Docker Compose                                         |
 
 ---
@@ -205,7 +205,7 @@ Thông tin cấu hình tham khảo tại `BackEnd/.env.example` và `ai/.env.exa
 
 ## 📌 Hiện trạng và hướng phát triển
 
-Hệ thống đã có các luồng xử lý cảm biến, điều khiển có ACK, camera AI, lịch sử ảnh và Telegram. Mức độ ổn định phần cứng, độ chính xác AI và độ trễ cần được đánh giá qua thử nghiệm thực tế.
+Hệ thống đã có các luồng xử lý cảm biến, điều khiển có ACK, camera AI, lịch sử ảnh và Discord. Mức độ ổn định phần cứng, độ chính xác AI và độ trễ cần được đánh giá qua thử nghiệm thực tế.
 
 Một số giới hạn hiện tại:
 

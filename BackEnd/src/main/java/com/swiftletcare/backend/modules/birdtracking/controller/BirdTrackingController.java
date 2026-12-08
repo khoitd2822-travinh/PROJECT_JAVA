@@ -63,10 +63,10 @@ public class BirdTrackingController {
         return BirdTrackingDTO.builder().id(log.getId()).farmId(log.getFarmId()).zoneId(log.getZoneId())
                 .eventId(log.getEventId()).cameraId(log.getCameraId()).trackId(log.getTrackId())
                 .inCount(log.getInCount()).outCount(log.getOutCount()).currentCount(log.getCurrentCount())
-                .snapshotKey(log.getSnapshotKey()).telegramTextNotified(log.isTelegramTextNotified())
+                .snapshotKey(log.getSnapshotKey()).discordTextNotified(log.isDiscordTextNotified())
                 .birdCount(log.getBirdCount()).eventType(log.getEventType())
-                .telegramNotified(log.isTelegramNotified()).telegramAttempts(log.getTelegramAttempts())
-                .telegramLastResult(log.getTelegramLastResult())
+                .discordNotified(log.isDiscordNotified()).discordAttempts(log.getDiscordAttempts())
+                .discordLastResult(log.getDiscordLastResult())
                 .description(log.getDescription()).timestamp(log.getTimestamp()).build();
     }
 }

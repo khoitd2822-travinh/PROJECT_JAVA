@@ -8,7 +8,7 @@ import com.swiftletcare.backend.modules.birdtracking.entity.BirdTrackingCameraSt
 import com.swiftletcare.backend.modules.birdtracking.repository.BirdTrackingCameraStateRepository;
 import com.swiftletcare.backend.modules.birdtracking.repository.BirdTrackingRepository;
 import com.swiftletcare.backend.modules.notification.service.WebSocketBroadcaster;
-import com.swiftletcare.backend.modules.notification.service.TelegramNotificationService;
+import com.swiftletcare.backend.modules.notification.service.DiscordNotificationService;
 import com.swiftletcare.backend.modules.storage.service.MinioStorageService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
@@ -33,22 +33,22 @@ public class BirdTrackingService {
     private final ObjectMapper objectMapper;
     private final BirdTrackingCameraStateRepository stateRepository;
     private final WebSocketBroadcaster broadcaster;
-    private final TelegramNotificationService telegram;
+    private final DiscordNotificationService discord;
     private final MinioStorageService storageService;
     private final TaskExecutor notificationExecutor;
     private final ConcurrentHashMap<String, String> pendingImages = new ConcurrentHashMap<>();
-    private final Set<String> telegramInFlight = ConcurrentHashMap.newKeySet();
+    private final Set<String> discordInFlight = ConcurrentHashMap.newKeySet();
 
     public BirdTrackingService(BirdTrackingRepository repository, ObjectMapper objectMapper,
                                BirdTrackingCameraStateRepository stateRepository,
-                               WebSocketBroadcaster broadcaster, TelegramNotificationService telegram,
+                               WebSocketBroadcaster broadcaster, DiscordNotificationService discord,
                                MinioStorageService storageService,
                                @Qualifier("notificationTaskExecutor") TaskExecutor notificationExecutor) {
         this.repository = repository;
         this.objectMapper = objectMapper;
         this.stateRepository = stateRepository;
         this.broadcaster = broadcaster;
-        this.telegram = telegram;
+        this.discord = discord;
         this.storageService = storageService;
         this.notificationExecutor = notificationExecutor;
     }
@@ -103,7 +103,7 @@ public class BirdTrackingService {
         if (saveIdempotently(logEntry)) {
             broadcaster.broadcastAlert(logEntry);
             broadcaster.broadcastBirdTracking(houseId, cameraId, Map.of("type", "alert", "data", logEntry));
-            notifyTelegramIfReady(logEntry);
+            notifyDiscordIfReady(logEntry);
         }
     }
 
@@ -114,7 +114,7 @@ public class BirdTrackingService {
         repository.findByEventId(eventId).ifPresentOrElse(event -> {
             event.setSnapshotKey(snapshotKey);
             repository.save(event);
-            notifyTelegramIfReady(event);
+            notifyDiscordIfReady(event);
             broadcaster.broadcastBirdTracking(houseFor(event.getCameraId()), event.getCameraId(),
                     Map.of("type", "alert-image", "data", event));
         }, () -> {
@@ -175,94 +175,94 @@ public class BirdTrackingService {
     }
 
     /** An alert gets at most three attempts; accepted text is not repeated while retrying its image. */
-    private void notifyTelegramIfReady(BirdTrackingLog event) {
-        if (!"THREAT_ALERT".equals(event.getEventType()) || event.isTelegramNotified()
-                || event.getTelegramAttempts() >= 3
-                || (event.isTelegramTextNotified() && event.getSnapshotKey() == null)) {
+    private void notifyDiscordIfReady(BirdTrackingLog event) {
+        if (!"THREAT_ALERT".equals(event.getEventType()) || event.isDiscordNotified()
+                || event.getDiscordAttempts() >= 3
+                || (event.isDiscordTextNotified() && event.getSnapshotKey() == null)) {
             return;
         }
         String eventId = event.getEventId();
-        if (!telegramInFlight.add(eventId)) return;
+        if (!discordInFlight.add(eventId)) return;
         try {
-            notificationExecutor.execute(() -> sendTelegramAlert(eventId));
+            notificationExecutor.execute(() -> sendDiscordAlert(eventId));
         } catch (RuntimeException exception) {
-            telegramInFlight.remove(eventId);
-            event.setTelegramLastResult("Notification queue unavailable");
+            discordInFlight.remove(eventId);
+            event.setDiscordLastResult("Notification queue unavailable");
             repository.save(event);
-            log.error("Could not queue Telegram delivery for eventId={}: {}",
+            log.error("Could not queue Discord delivery for eventId={}: {}",
                     eventId, exception.getClass().getSimpleName());
         }
     }
 
-    private void sendTelegramAlert(String eventId) {
+    private void sendDiscordAlert(String eventId) {
         boolean imageWasUnavailable = false;
         try {
             BirdTrackingLog event = repository.findByEventId(eventId).orElse(null);
             if (event == null || !"THREAT_ALERT".equals(event.getEventType())
-                    || event.isTelegramNotified() || event.getTelegramAttempts() >= 3) return;
+                    || event.isDiscordNotified() || event.getDiscordAttempts() >= 3) return;
 
             imageWasUnavailable = event.getSnapshotKey() == null;
-            event.setTelegramAttempts(event.getTelegramAttempts() + 1);
-            event.setTelegramLastResult("Sending");
+            event.setDiscordAttempts(event.getDiscordAttempts() + 1);
+            event.setDiscordLastResult("Sending");
             repository.save(event);
 
-            if (!event.isTelegramTextNotified()) {
-                if (!telegram.sendText(event.getDescription())) {
-                    event.setTelegramLastResult("Telegram rejected alert text");
+            if (!event.isDiscordTextNotified()) {
+                if (!discord.sendText(event.getDescription())) {
+                    event.setDiscordLastResult("Discord rejected alert text");
                     repository.save(event);
-                    log.warn("Telegram text delivery failed for eventId={} (attempt {})",
-                            eventId, event.getTelegramAttempts());
+                    log.warn("Discord text delivery failed for eventId={} (attempt {})",
+                            eventId, event.getDiscordAttempts());
                     return;
                 }
-                event.setTelegramTextNotified(true);
+                event.setDiscordTextNotified(true);
                 repository.save(event);
             }
 
             String snapshotKey = event.getSnapshotKey();
             if (snapshotKey == null) {
-                event.setTelegramLastResult("alert text accepted; waiting for image");
+                event.setDiscordLastResult("alert text accepted; waiting for image");
                 repository.save(event);
                 return;
             }
 
             String imageUrl = storageService.getPresignedImageUrl(snapshotKey);
             if (imageUrl == null) {
-                event.setTelegramLastResult("text accepted; S3 presigned URL unavailable");
+                event.setDiscordLastResult("text accepted; S3 presigned URL unavailable");
                 repository.save(event);
-                log.warn("Cannot create Telegram image URL for eventId={} (attempt {})",
-                        eventId, event.getTelegramAttempts());
+                log.warn("Cannot create Discord image URL for eventId={} (attempt {})",
+                        eventId, event.getDiscordAttempts());
                 return;
             }
 
-            boolean imageSent = telegram.sendImage(imageUrl);
-            event.setTelegramNotified(imageSent);
-            event.setTelegramLastResult(imageSent ? "text and image accepted by Telegram"
-                    : "text accepted; Telegram rejected image");
+            boolean imageSent = discord.sendImage(imageUrl);
+            event.setDiscordNotified(imageSent);
+            event.setDiscordLastResult(imageSent ? "text and image accepted by Discord"
+                    : "text accepted; Discord rejected image");
             repository.save(event);
-            if (!imageSent) log.warn("Telegram image delivery failed for eventId={} (attempt {})",
-                    eventId, event.getTelegramAttempts());
+            if (!imageSent) log.warn("Discord image delivery failed for eventId={} (attempt {})",
+                    eventId, event.getDiscordAttempts());
         } catch (RuntimeException exception) {
-            log.error("Telegram delivery processing failed for eventId={}: {}",
+            log.error("Discord delivery processing failed for eventId={}: {}",
                     eventId, exception.getClass().getSimpleName());
             try {
                 repository.findByEventId(eventId).ifPresent(event -> {
-                    event.setTelegramNotified(false);
-                    event.setTelegramLastResult("Delivery processing failed");
+                    event.setDiscordNotified(false);
+                    event.setDiscordLastResult("Delivery processing failed");
                     repository.save(event);
                 });
             } catch (RuntimeException persistenceException) {
-                log.error("Could not save Telegram failure result for eventId={}: {}",
+                log.error("Could not save Discord failure result for eventId={}: {}",
                         eventId, persistenceException.getClass().getSimpleName());
             }
         } finally {
-            telegramInFlight.remove(eventId);
+            discordInFlight.remove(eventId);
             if (imageWasUnavailable) {
                 try {
                     repository.findByEventId(eventId)
                             .filter(current -> current.getSnapshotKey() != null
-                                    && !current.isTelegramNotified()
-                                    && current.getTelegramAttempts() < 3)
-                            .ifPresent(this::notifyTelegramIfReady);
+                                    && !current.isDiscordNotified()
+                                    && current.getDiscordAttempts() < 3)
+                            .ifPresent(this::notifyDiscordIfReady);
                 } catch (RuntimeException exception) {
                     log.error("Could not re-check alert image for eventId={}: {}",
                             eventId, exception.getClass().getSimpleName());

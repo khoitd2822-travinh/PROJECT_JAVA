@@ -23,28 +23,23 @@ Set these environment variables on the AI edge to enable upload: `S3_ENDPOINT`,
 Without them, AI deliberately sends the alert with `snapshotKey: null` and retains the
 local image.
 
-## Telegram delivery
+## Discord delivery
 
-Backend sends the Telegram alert text as soon as it receives the `alert`. If the image
-is unavailable at that point, the text is still sent; when an `alert-image` arrives,
+Backend queues a Discord alert when it receives the `alert`. If the image is
+unavailable at that point, the text is sent first; when an `alert-image` arrives,
 the backend stores its key, creates a short-lived presigned URL, and sends the image
 separately. Delivery state (text/image accepted, attempts, and result) is stored with
 the alert. A failed request is logged and can be retried by a redelivery, up to three
-attempts; successfully sent text is not repeated when retrying a failed image, and a
-successfully sent image is never sent again.
+attempts; successfully sent text is not repeated when retrying a failed image.
 
-Configure the backend with `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL`, and
-`TELEGRAM_WEBHOOK_SECRET` in `BackEnd/.env` (copy the format from
-`BackEnd/.env.example`). Spring Boot loads this file automatically when started from
-the `BackEnd` directory. Keep `.env` local and never commit or share it. Users link
-their Telegram chat through the web-generated code; no chat ID is entered manually.
-Create the bot with Telegram's BotFather and start a private conversation with it.
-Set `S3_PUBLIC_ENDPOINT` to the HTTPS
-S3-compatible endpoint that Telegram can reach; keep
-`S3_ENDPOINT` as the endpoint used internally by the backend and edge. Do not use
+Configure `DISCORD_BOT_TOKEN` in `BackEnd/.env` (copy the key from
+`BackEnd/.env.example`). Keep `.env` local and never commit or share it. Users link
+their Discord account with the web-generated code and `/link` slash command.
+Set `S3_PUBLIC_ENDPOINT` to an HTTPS S3-compatible endpoint that Discord can reach;
+keep `S3_ENDPOINT` as the endpoint used internally by the backend and edge. Do not use
 `localhost` or a LAN-only address for the public endpoint. The authenticated test
 endpoint is `POST /api/v1/notification/test-alert?message=...&imageUrl=...`; it returns
-success only when Telegram accepts both messages. The `imageUrl` must be a public HTTPS URL.
+success only when Discord accepts the alert. The `imageUrl` must be a public HTTPS URL.
 
 FE subscribes to `/topic/bird-tracking/{houseId}/{cameraId}` for count, alert,
 alert-image, heartbeat and status. It can bootstrap state with
