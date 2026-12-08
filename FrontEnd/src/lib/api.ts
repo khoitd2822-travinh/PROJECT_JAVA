@@ -63,6 +63,33 @@ export const telegramApi = {
     if (!res.ok) throw new Error("Không thể ngắt liên kết Telegram");
   },
 };
+export const discordApi = {
+  async linkStatus(): Promise<{ linked: boolean }> {
+    const res = await fetch(`${API_BASE_URL}/notification/discord/link-status`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error("Không kiểm tra được trạng thái Discord");
+    return res.json();
+  },
+  async createLinkCode(): Promise<{ code: string; expiresInSeconds: number }> {
+    const res = await fetch(`${API_BASE_URL}/notification/discord/link-code`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (!res.ok) {
+      const message = await res.text();
+      throw new Error(message || "Không tạo được mã liên kết Discord");
+    }
+    return res.json();
+  },
+  async unlink(): Promise<void> {
+    const res = await fetch(`${API_BASE_URL}/notification/discord/link`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error("Không thể ngắt liên kết Discord");
+  },
+};
 export const houseApi = {
   getHouses: async (): Promise<SwiftletHouse[]> => mockHouses,
 };
