@@ -50,12 +50,18 @@ s3:
 jwt:
   secret: "swiftletcare-dev-secret-key-32b!!"
   expirationMs: 86400000 #//token 24h
+
+
 # 7. Telegram Bot — giá trị có thể đặt trong BackEnd/.env hoặc environment
 telegram:
   bot:
-    token: ${TELEGRAM_BOT_TOKEN:}
-  webhook-url: ${TELEGRAM_WEBHOOK_URL:}
-  webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
+    token: "${TELEGRAM_BOT_TOKEN:}"
+  webhook-url: "${TELEGRAM_WEBHOOK_URL:}"
+  webhook-secret: "${TELEGRAM_WEBHOOK_SECRET:}"
 
+   
+    
+# 8. Actuation config
 actuation:
-  ack-timeout-seconds: 180
+  enabled: ${ACTUATION_ENABLED:true}
+  ack-timeout-seconds: ${ACTUATION_ACK_TIMEOUT_SECONDS:180}
