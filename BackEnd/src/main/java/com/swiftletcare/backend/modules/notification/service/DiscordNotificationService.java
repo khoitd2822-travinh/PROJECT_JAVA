@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.function.Function;
 
 @Service
-public class DiscordNotificationService {
+public class DiscordNotificationService implements AlertNotifier {
     private static final Logger log = LoggerFactory.getLogger(DiscordNotificationService.class);
 
     private final DiscordBotService botService;
@@ -24,6 +24,7 @@ public class DiscordNotificationService {
         this.userRepository = userRepository;
     }
 
+    @Override
     public boolean sendAlertWithImage(String text, String imageUrl) {
         if (!isPublicHttpsUrl(imageUrl)) {
             log.warn("Discord alert image URL is not a public HTTPS URL");
@@ -32,6 +33,12 @@ public class DiscordNotificationService {
         return sendText(text) && sendImage(imageUrl);
     }
 
+    @Override
+    public String channelName() {
+        return "Discord";
+    }
+
+    @Override
     public boolean sendText(String text) {
         if (text == null || text.isBlank()) {
             log.warn("Discord alert text was empty; message was not sent");
@@ -41,6 +48,7 @@ public class DiscordNotificationService {
                 .sendMessage(text).complete());
     }
 
+    @Override
     public boolean sendImage(String imageUrl) {
         if (!isPublicHttpsUrl(imageUrl)) {
             log.warn("Discord alert image URL is not a public HTTPS URL");

@@ -23,28 +23,40 @@ Set these environment variables on the AI edge to enable upload: `S3_ENDPOINT`,
 Without them, AI deliberately sends the alert with `snapshotKey: null` and retains the
 local image.
 
-## Telegram delivery
+## Alert delivery (Telegram and Discord)
 
-Backend sends the Telegram alert text as soon as it receives the `alert`. If the image
-is unavailable at that point, the text is still sent; when an `alert-image` arrives,
-the backend stores its key, creates a short-lived presigned URL, and sends the image
-separately. Delivery state (text/image accepted, attempts, and result) is stored with
-the alert. A failed request is logged and can be retried by a redelivery, up to three
-attempts; successfully sent text is not repeated when retrying a failed image, and a
-successfully sent image is never sent again.
+The backend sends the alert text as soon as it receives the `alert`, on every enabled
+channel. If the image is unavailable at that point, the text is still sent; when an
+`alert-image` arrives, the backend stores its key, creates a short-lived presigned URL,
+and sends the image separately. Each channel keeps its own delivery state (text/image
+accepted, attempts, and result) on the alert, so Telegram and Discord retry
+independently. A failed request is logged and can be retried by a redelivery, up to
+three attempts per channel; successfully sent text is not repeated when retrying a
+failed image, and a successfully sent image is never sent again. A failure on one
+channel never blocks the other.
 
-Configure the backend with `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL`, and
-`TELEGRAM_WEBHOOK_SECRET` in `BackEnd/.env` (copy the format from
-`BackEnd/.env.example`). Spring Boot loads this file automatically when started from
-the `BackEnd` directory. Keep `.env` local and never commit or share it. Users link
-their Telegram chat through the web-generated code; no chat ID is entered manually.
-Create the bot with Telegram's BotFather and start a private conversation with it.
+Configure the backend with `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_URL`,
+`TELEGRAM_WEBHOOK_SECRET`, and optionally `DISCORD_BOT_TOKEN` in `BackEnd/.env` (copy
+the format from `BackEnd/.env.example`). Spring Boot loads this file automatically when
+started from the `BackEnd` directory. Keep `.env` local and never commit or share it.
+Users link their Telegram chat through the web-generated code; no chat ID is entered
+manually. Create the bot with Telegram's BotFather and start a private conversation
+with it.
+
+For Discord, create a bot in the Discord Developer Portal, invite it to your server,
+and generate a link code under "Thông báo" in the web app. Then run `/link <code>` in
+that server; alerts are sent to the linked user as a direct message. The bot needs the
+`GUILD_MESSAGES` and `DIRECT_MESSAGES` gateway intents (neither is privileged).
+
 Set `S3_PUBLIC_ENDPOINT` to the HTTPS
-S3-compatible endpoint that Telegram can reach; keep
+S3-compatible endpoint that Telegram and Discord can reach; keep
 `S3_ENDPOINT` as the endpoint used internally by the backend and edge. Do not use
 `localhost` or a LAN-only address for the public endpoint. The authenticated test
-endpoint is `POST /api/v1/notification/test-alert?message=...&imageUrl=...`; it returns
-success only when Telegram accepts both messages. The `imageUrl` must be a public HTTPS URL.
+endpoint is
+`POST /api/v1/notification/test-alert?message=...&imageUrl=...&channel=all`; `channel`
+accepts `telegram`, `discord`, or `all` (default). It reports per-channel success and
+returns HTTP 200 only when at least one channel accepted both messages. The `imageUrl`
+must be a public HTTPS URL.
 
 FE subscribes to `/topic/bird-tracking/{houseId}/{cameraId}` for count, alert,
 alert-image, heartbeat and status. It can bootstrap state with

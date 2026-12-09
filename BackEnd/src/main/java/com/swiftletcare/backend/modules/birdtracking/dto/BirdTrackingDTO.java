@@ -21,6 +21,10 @@ public class BirdTrackingDTO {
     private boolean telegramNotified;
     private int telegramAttempts;
     private String telegramLastResult;
+    private boolean discordTextNotified;
+    private boolean discordNotified;
+    private int discordAttempts;
+    private String discordLastResult;
     private int birdCount;
     private String eventType;
     private String description;

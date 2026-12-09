@@ -34,6 +34,20 @@ public class BirdTrackingLog {
     @Column(length = 500)
     private String telegramLastResult;
 
+    // Defaults keep `ddl-auto: update` able to add these columns to a table that
+    // already has rows; without them PostgreSQL rejects the NOT NULL column.
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean discordTextNotified;
+
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean discordNotified;
+
+    @Column(nullable = false, columnDefinition = "integer not null default 0")
+    private int discordAttempts;
+
+    @Column(length = 500)
+    private String discordLastResult;
+
     private int birdCount;      // Số lượng chim đếm được qua AI camera
     private String eventType;   // "INFO_COUNT" hoặc "THREAT_ALERT"
     private String description; // Mô tả chi tiết
