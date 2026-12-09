@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { birdApi } from "../lib/api";
 import type { DeviceControls } from "../hooks/useDeviceControls";
+import TelegramNotificationSettings from "./TelegramNotificationSettings";
 import DiscordNotificationSettings from "./DiscordNotificationSettings";
 
 function commandResult(status?: string) {
@@ -639,14 +640,14 @@ export function AlertsSection({
   );
 }
 
-/* ======================== DISCORD ======================== */
+/* ==================== NOTIFICATION CHANNELS ==================== */
 
-export function DiscordSection() {
+export function NotificationChannelsSection() {
   return (
     <div className="work-tabs">
       <div className="ops-page-heading">
         <div>
-          <h2>Kết nối Discord</h2>
+          <h2>Kết nối kênh thông báo</h2>
           <p>
             Quản lý kênh nhận cảnh báo cho tài khoản của bạn.
           </p>
@@ -655,6 +656,7 @@ export function DiscordSection() {
 
       <div className="ops-discord-grid">
         <div className="discord-box">
+          <TelegramNotificationSettings />
           <DiscordNotificationSettings />
         </div>
 
@@ -674,9 +676,11 @@ export function DiscordSection() {
             </li>
 
             <li>
-              <strong>Dùng lệnh /link trên Discord</strong>
+              <strong>Liên kết kênh nhận cảnh báo</strong>
               <p>
-                Mở một server đã thêm bot SwiftletCare, dùng lệnh `/link` và nhập mã vừa tạo.
+                Với Telegram: mở bot của hệ thống, gửi /start rồi gửi
+                nguyên mã vừa tạo. Với Discord: trong server đã thêm
+                bot, dùng lệnh /link kèm mã.
               </p>
             </li>
 
@@ -689,8 +693,10 @@ export function DiscordSection() {
           </ol>
 
           <p className="ops-footnote">
-            Mã dùng một lần và có thời hạn. Ảnh cảnh báo chỉ
-            được gửi khi hệ thống đã lưu và cung cấp được ảnh.
+            Mã dùng một lần và có thời hạn 10 phút. Với Discord, dùng
+            lệnh <strong>/link</strong> trong server đã thêm bot; với
+            Telegram, gửi mã cho bot. Ảnh cảnh báo chỉ được gửi khi hệ
+            thống đã lưu và cung cấp được ảnh.
           </p>
         </aside>
       </div>
@@ -1178,6 +1184,11 @@ function SectionStyles() {
         border: 1px solid #e2e8f0;
         border-radius: 14px;
         background: #fff;
+      }
+
+      /* Stacked channel panels (Telegram, Discord) need breathing room. */
+      .work-tabs .discord-box .panel + .panel {
+        margin-top: 20px;
       }
 
       .work-tabs .discord-box .panel-heading {

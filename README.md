@@ -201,6 +201,33 @@ Trình khởi động hỗ trợ chuẩn bị dịch vụ và cấu hình thiế
 
 Thông tin cấu hình tham khảo tại `BackEnd/.env.example` và `ai/.env.example`. Không đưa token, mật khẩu hoặc khóa truy cập thật lên repository.
 
+### Cấu hình thông báo (Telegram và Discord)
+
+Cả hai kênh đều **tuỳ chọn**. Chép `BackEnd/.env.example` thành `BackEnd/.env` rồi
+điền những gì bạn cần; kênh nào không có token thì tự động tắt và backend vẫn khởi
+động bình thường (telemetry, điều khiển thiết bị và dashboard không bị ảnh hưởng).
+
+```bash
+cp BackEnd/.env.example BackEnd/.env
+```
+
+- **Telegram**: tạo bot với `@BotFather`, đặt `TELEGRAM_BOT_TOKEN`.
+  Ở máy local không cần `TELEGRAM_WEBHOOK_URL`; chỉ đặt khi backend có tên miền công khai.
+- **Discord**: tạo bot trong Discord Developer Portal, đặt `DISCORD_BOT_TOKEN`.
+  Bật **Message Content Intent** để lệnh `/link` và `/unlink` hoạt động.
+- **Ảnh cảnh báo**: Discord và Telegram chỉ tải được ảnh qua URL HTTPS công khai.
+  Đặt `S3_PUBLIC_ENDPOINT` trỏ tới endpoint mà hai dịch vụ này truy cập được; để trống
+  thì phần chữ vẫn gửi được và ảnh sẽ bị bỏ qua (có log cảnh báo).
+
+Sau khi backend chạy, kiểm tra một kênh bằng endpoint test:
+
+```bash
+curl -X POST "http://localhost:8080/api/v1/notification/test-alert?message=test&imageUrl=https%3A%2F%2Fexample.com%2Fa.jpg&channel=all" \
+  -H "Authorization: Bearer <token>"
+```
+
+`channel` nhận `telegram`, `discord` hoặc `all` (mặc định).
+
 ---
 
 ## 📌 Hiện trạng và hướng phát triển

@@ -61,7 +61,7 @@ public class DiscordBotService extends ListenerAdapter {
                     .build();
         } catch (RuntimeException exception) {
             // A bad token or a Discord outage must not stop the backend from serving
-            // telemetry and device control; only Discord delivery is disabled.
+            // telemetry, device control and Telegram alerts.
             jda = null;
             log.error("Could not start the Discord bot; Discord alerts are disabled ({})",
                     exception.getClass().getSimpleName(), exception);

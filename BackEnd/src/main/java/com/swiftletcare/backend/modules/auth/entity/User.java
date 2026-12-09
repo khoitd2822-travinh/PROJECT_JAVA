@@ -23,6 +23,15 @@ public class User {
     private String email;
     private String password;
 
+    @Column(name = "telegram_chat_id", unique = true)
+    private String telegramChatId;
+
+    @Column(name = "telegram_link_code_hash", unique = true)
+    private String telegramLinkCodeHash;
+
+    @Column(name = "telegram_link_code_expires_at")
+    private Instant telegramLinkCodeExpiresAt;
+
     @Column(name = "discord_user_id", unique = true)
     private String discordUserId;
 

@@ -29,9 +29,22 @@ public class BirdTrackingLog {
     private Integer currentCount;
     private String snapshotKey;
 
-    // Defaults keep `ddl-auto: update` able to add these columns to a table that
-    // already has rows: PostgreSQL rejects adding a NOT NULL column without one,
-    // and the entity would then fail to load on every alert.
+    // Telegram delivery state. Defaults keep `ddl-auto: update` able to add these
+    // columns to a table that already has rows: PostgreSQL rejects adding a NOT
+    // NULL column without one.
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean telegramTextNotified;
+
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean telegramNotified;
+
+    @Column(nullable = false, columnDefinition = "integer not null default 0")
+    private int telegramAttempts;
+
+    @Column(length = 500)
+    private String telegramLastResult;
+
+    // Discord delivery state; same defaulting rule as the Telegram columns above.
     @Column(nullable = false, columnDefinition = "boolean not null default false")
     private boolean discordTextNotified;
 

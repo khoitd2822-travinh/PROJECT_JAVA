@@ -8,13 +8,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Repairs schema left behind by features that were removed from the entity model.
+ * Repairs schema left behind by earlier versions of the notification model.
  *
- * <p>{@code ddl-auto: update} only adds columns; it never relaxes or drops one. When
- * Telegram delivery was replaced by Discord, the {@code telegram_*} columns stayed
- * behind as {@code NOT NULL} without a default. Hibernate no longer writes them, so
- * every new alert failed to insert with a not-null violation. Giving them defaults
- * keeps the historical rows readable while letting new alerts in.</p>
+ * <p>{@code ddl-auto: update} only adds columns; it never relaxes or drops one. A
+ * build that shipped Discord-only delivery left the {@code telegram_*} columns as
+ * {@code NOT NULL} without a default. Telegram delivery is back, but any database
+ * created during that window still needs the defaults restored before rows can be
+ * inserted. Giving them defaults keeps the historical rows readable while letting
+ * new alerts in.</p>
  */
 @Component
 public class LegacySchemaRepair {

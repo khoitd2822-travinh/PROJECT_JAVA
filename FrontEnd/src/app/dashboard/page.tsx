@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-import { ControlSection, AlertsSection, DiscordSection } from "../../components/DashboardSections";
+import { ControlSection, AlertsSection, NotificationChannelsSection } from "../../components/DashboardSections";
 import { useDeviceControls } from "../../hooks/useDeviceControls";
 import { useTelemetry } from "../../hooks/useTelemetry";
 
@@ -26,7 +26,7 @@ const menuItems = [
   { name: "Control", icon: "⚙" },
   { name: "Analytics", icon: "▥" },
   { name: "Alerts", icon: "♧" },
-  { name: "Discord", icon: "➤" },
+  { name: "Thông báo", icon: "➤" },
   { name: "Demo", icon: "▶" },
 ];
 
@@ -637,13 +637,13 @@ export default function DashboardPage() {
                {/* ALERTS */}
         {activePage === "Alerts" && (
           <AlertsSection
-            onOpenDiscord={() => setActivePage("Discord")}
+            onOpenDiscord={() => setActivePage("Thông báo")}
           />
         )}
 
-        {/* DISCORD */}
-        {activePage === "Discord" && (
-          <DiscordSection />
+        {/* NOTIFICATION CHANNELS */}
+        {activePage === "Thông báo" && (
+          <NotificationChannelsSection />
         )}
 
 

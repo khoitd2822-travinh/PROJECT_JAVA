@@ -52,11 +52,20 @@ jwt:
   expirationMs: 86400000 #//token 24h
 
 
+# 7. Telegram Bot — để trống thì kênh Telegram tự tắt, backend vẫn chạy
+telegram:
+  bot:
+    token: "${TELEGRAM_BOT_TOKEN:}"
+  webhook-url: "${TELEGRAM_WEBHOOK_URL:}"
+  webhook-secret: "${TELEGRAM_WEBHOOK_SECRET:}"
+
+# 8. Discord Bot — cảnh báo gửi qua tin nhắn riêng (DM) của bot
+# Để trống thì kênh Discord tự tắt, backend vẫn chạy
 discord:
   bot:
     token: "${DISCORD_BOT_TOKEN:}"
 
-# 8. Actuation config
+# 9. Actuation config
 actuation:
   enabled: ${ACTUATION_ENABLED:true}
   ack-timeout-seconds: ${ACTUATION_ACK_TIMEOUT_SECONDS:180}
