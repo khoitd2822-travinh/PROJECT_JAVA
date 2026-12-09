@@ -28,9 +28,19 @@ public class BirdTrackingLog {
     private Integer outCount;
     private Integer currentCount;
     private String snapshotKey;
+
+    // Defaults keep `ddl-auto: update` able to add these columns to a table that
+    // already has rows: PostgreSQL rejects adding a NOT NULL column without one,
+    // and the entity would then fail to load on every alert.
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
     private boolean discordTextNotified;
+
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
     private boolean discordNotified;
+
+    @Column(nullable = false, columnDefinition = "integer not null default 0")
     private int discordAttempts;
+
     @Column(length = 500)
     private String discordLastResult;
 
