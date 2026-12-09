@@ -67,6 +67,9 @@ public class BirdTrackingController {
                 .birdCount(log.getBirdCount()).eventType(log.getEventType())
                 .telegramNotified(log.isTelegramNotified()).telegramAttempts(log.getTelegramAttempts())
                 .telegramLastResult(log.getTelegramLastResult())
+                .discordTextNotified(log.isDiscordTextNotified())
+                .discordNotified(log.isDiscordNotified()).discordAttempts(log.getDiscordAttempts())
+                .discordLastResult(log.getDiscordLastResult())
                 .description(log.getDescription()).timestamp(log.getTimestamp()).build();
     }
 }

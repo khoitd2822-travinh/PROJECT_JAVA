@@ -26,7 +26,7 @@ const menuItems = [
   { name: "Control", icon: "⚙" },
   { name: "Analytics", icon: "▥" },
   { name: "Alerts", icon: "♧" },
-  { name: "Telegram", icon: "➤" },
+  { name: "Thông báo", icon: "➤" },
   { name: "Demo", icon: "▶" },
 ];
 
@@ -637,12 +637,12 @@ export default function DashboardPage() {
                {/* ALERTS */}
         {activePage === "Alerts" && (
           <AlertsSection
-            onOpenTelegram={() => setActivePage("Telegram")}
+            onOpenTelegram={() => setActivePage("Thông báo")}
           />
         )}
 
-        {/* TELEGRAM */}
-        {activePage === "Telegram" && (
+        {/* NOTIFICATION CHANNELS */}
+        {activePage === "Thông báo" && (
           <TelegramSection />
         )}
 

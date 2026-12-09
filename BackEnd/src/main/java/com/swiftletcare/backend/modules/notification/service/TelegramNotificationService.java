@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 @Service
-public class TelegramNotificationService {
+public class TelegramNotificationService implements AlertNotifier {
     private static final Logger log = LoggerFactory.getLogger(TelegramNotificationService.class);
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
@@ -41,6 +41,7 @@ public class TelegramNotificationService {
         this.userRepository = userRepository;
     }
 
+    @Override
     public boolean sendAlertWithImage(String text, String imageUrl) {
         if (!isPublicHttpsUrl(imageUrl)) {
             log.warn("Telegram alert was not sent because its image URL is not a public HTTPS URL");
@@ -49,6 +50,12 @@ public class TelegramNotificationService {
         return sendText(text) && sendImage(imageUrl);
     }
 
+    @Override
+    public String channelName() {
+        return "Telegram";
+    }
+
+    @Override
     public boolean sendText(String text) {
         if (text == null || text.isBlank()) {
             log.warn("Telegram alert text was empty; message was not sent");
@@ -57,6 +64,7 @@ public class TelegramNotificationService {
         return sendToLinkedUsers("sendMessage", "text", text);
     }
 
+    @Override
     public boolean sendImage(String imageUrl) {
         if (!isPublicHttpsUrl(imageUrl)) {
             log.warn("Telegram alert image was not sent because its URL is not a public HTTPS URL");
