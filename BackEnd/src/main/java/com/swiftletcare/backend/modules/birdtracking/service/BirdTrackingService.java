@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -97,7 +98,7 @@ public class BirdTrackingService {
         if (repository.findByEventId(eventId).isPresent()) return;
         BirdTrackingLog logEntry = base(cameraId, eventId, body);
         logEntry.setEventType("THREAT_ALERT");
-        logEntry.setDescription(body.path("class").asText("unknown") + " confidence=" + body.path("confidence").asText(""));
+        logEntry.setDescription(alertDescription(body));
         String payloadKey = body.path("snapshotKey").isNull() ? null : body.path("snapshotKey").asText(null);
         logEntry.setSnapshotKey(payloadKey != null ? payloadKey : pendingImages.remove(eventId));
         if (saveIdempotently(logEntry)) {
@@ -174,11 +175,10 @@ public class BirdTrackingService {
         return state == null || state.getHouseId() == null ? "unknown" : state.getHouseId();
     }
 
-    /** An alert gets at most three attempts; accepted text is not repeated while retrying its image. */
+    /** An alert gets at most three attempts, and is sent only after its snapshot is available. */
     private void notifyDiscordIfReady(BirdTrackingLog event) {
         if (!"THREAT_ALERT".equals(event.getEventType()) || event.isDiscordNotified()
-                || event.getDiscordAttempts() >= 3
-                || (event.isDiscordTextNotified() && event.getSnapshotKey() == null)) {
+                || event.getDiscordAttempts() >= 3 || event.getSnapshotKey() == null) {
             return;
         }
         String eventId = event.getEventId();
@@ -195,51 +195,32 @@ public class BirdTrackingService {
     }
 
     private void sendDiscordAlert(String eventId) {
-        boolean imageWasUnavailable = false;
         try {
             BirdTrackingLog event = repository.findByEventId(eventId).orElse(null);
             if (event == null || !"THREAT_ALERT".equals(event.getEventType())
-                    || event.isDiscordNotified() || event.getDiscordAttempts() >= 3) return;
+                    || event.isDiscordNotified() || event.getDiscordAttempts() >= 3
+                    || event.getSnapshotKey() == null) return;
 
-            imageWasUnavailable = event.getSnapshotKey() == null;
             event.setDiscordAttempts(event.getDiscordAttempts() + 1);
             event.setDiscordLastResult("Sending");
             repository.save(event);
 
-            if (!event.isDiscordTextNotified()) {
-                if (!discord.sendText(event.getDescription())) {
-                    event.setDiscordLastResult("Discord rejected alert text");
-                    repository.save(event);
-                    log.warn("Discord text delivery failed for eventId={} (attempt {})",
-                            eventId, event.getDiscordAttempts());
-                    return;
-                }
-                event.setDiscordTextNotified(true);
-                repository.save(event);
-            }
-
-            String snapshotKey = event.getSnapshotKey();
-            if (snapshotKey == null) {
-                event.setDiscordLastResult("alert text accepted; waiting for image");
-                repository.save(event);
-                return;
-            }
-
-            String imageUrl = storageService.getPresignedImageUrl(snapshotKey);
+            String imageUrl = storageService.getPresignedImageUrl(event.getSnapshotKey());
             if (imageUrl == null) {
-                event.setDiscordLastResult("text accepted; S3 presigned URL unavailable");
+                event.setDiscordLastResult("S3 presigned URL unavailable");
                 repository.save(event);
                 log.warn("Cannot create Discord image URL for eventId={} (attempt {})",
                         eventId, event.getDiscordAttempts());
                 return;
             }
 
-            boolean imageSent = discord.sendImage(imageUrl);
-            event.setDiscordNotified(imageSent);
-            event.setDiscordLastResult(imageSent ? "text and image accepted by Discord"
-                    : "text accepted; Discord rejected image");
+            boolean sent = discord.sendAlertWithImage(event.getDescription(), imageUrl);
+            event.setDiscordTextNotified(sent);
+            event.setDiscordNotified(sent);
+            event.setDiscordLastResult(sent ? "text and image accepted by Discord"
+                    : "Discord rejected alert with image");
             repository.save(event);
-            if (!imageSent) log.warn("Discord image delivery failed for eventId={} (attempt {})",
+            if (!sent) log.warn("Discord alert delivery failed for eventId={} (attempt {})",
                     eventId, event.getDiscordAttempts());
         } catch (RuntimeException exception) {
             log.error("Discord delivery processing failed for eventId={}: {}",
@@ -256,24 +237,23 @@ public class BirdTrackingService {
             }
         } finally {
             discordInFlight.remove(eventId);
-            if (imageWasUnavailable) {
-                try {
-                    repository.findByEventId(eventId)
-                            .filter(current -> current.getSnapshotKey() != null
-                                    && !current.isDiscordNotified()
-                                    && current.getDiscordAttempts() < 3)
-                            .ifPresent(this::notifyDiscordIfReady);
-                } catch (RuntimeException exception) {
-                    log.error("Could not re-check alert image for eventId={}: {}",
-                            eventId, exception.getClass().getSimpleName());
-                }
-            }
         }
     }
 
     private static int requiredInt(JsonNode body, String field) {
         if (!body.has(field) || !body.path(field).canConvertToInt()) throw new IllegalArgumentException(field + " is required");
         return body.path(field).asInt();
+    }
+
+    private static String alertDescription(JsonNode body) {
+        String detectedClass = body.path("class").asText("động vật chưa xác định");
+        if (detectedClass.isBlank()) detectedClass = "động vật chưa xác định";
+        double confidence = body.path("confidence").asDouble(Double.NaN);
+        String confidenceText = Double.isFinite(confidence) && confidence >= 0 && confidence <= 1
+                ? String.format(Locale.ROOT, "%.0f%%", confidence * 100)
+                : "không xác định";
+        return "🚨 **CẢNH BÁO: Phát hiện " + detectedClass + " với độ tin cậy "
+                + confidenceText + " — vui lòng kiểm tra snapshot bên dưới!**";
     }
 
     private static String requiredEventId(JsonNode body) {

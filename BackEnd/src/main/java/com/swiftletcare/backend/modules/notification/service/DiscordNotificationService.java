@@ -25,11 +25,18 @@ public class DiscordNotificationService {
     }
 
     public boolean sendAlertWithImage(String text, String imageUrl) {
+        if (text == null || text.isBlank()) {
+            log.warn("Discord alert text was empty; message was not sent");
+            return false;
+        }
         if (!isPublicHttpsUrl(imageUrl)) {
             log.warn("Discord alert image URL is not a public HTTPS URL");
             return false;
         }
-        return sendText(text) && sendImage(imageUrl);
+        return sendToLinkedUsers(user -> user.openPrivateChannel().complete()
+                .sendMessage(text)
+                .setEmbeds(new EmbedBuilder().setImage(imageUrl).build())
+                .complete());
     }
 
     public boolean sendText(String text) {
