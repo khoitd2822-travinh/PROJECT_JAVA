@@ -199,6 +199,46 @@ Trình khởi động hỗ trợ chuẩn bị dịch vụ và cấu hình thiế
 | Video AI   | `http://127.0.0.1:8090/stream`        |
 | Camera gốc | `http://swiftlet-cam.local:81/stream` |
 
+Nếu cổng 3000 đang bị một ứng dụng khác chiếm, trình khởi động tự chọn cổng trống
+kế tiếp (3002, 3003, …) và in ra URL thật ở bảng tổng kết, ví dụ
+`Web Dashboard : http://localhost:3002`. Hãy dùng đúng URL mà nó in ra.
+
+### Cho thành viên khác trong LAN truy cập
+
+Dashboard không khóa vào `localhost`: nó tự gọi backend theo đúng hostname mà trình
+duyệt đang mở, nên máy khác trong cùng mạng Wi-Fi vào được bằng IP LAN của máy chủ.
+
+1. Tìm IP LAN của máy chủ (ví dụ `192.168.1.21`):
+
+   ```powershell
+   ipconfig
+   ```
+
+2. Mở trên máy thành viên: `http://192.168.1.21:<cổng dashboard>`.
+3. Mỗi thành viên tự đăng ký tài khoản riêng ở trang **Đăng ký**, hoặc dùng chung
+   một tài khoản. Mọi tài khoản đăng ký mới đều nhận vai trò `ROLE_OWNER` và vào
+   được dashboard, điều khiển thiết bị và xem telemetry.
+
+Nếu máy khác không vào được, kiểm tra Windows Firewall đang cho phép cổng dashboard
+và `8080`. Dữ liệu seed (khu nuôi + 5 thiết bị mặc định) được tạo tự động khi khởi
+động, nên dashboard không còn trống sau lần chạy đầu.
+
+### Chạy thử khi chưa có phần cứng ESP32
+
+`tools/simulate_board.py` giả lập board ESP32 và bơm telemetry vào MQTT đúng theo
+contract của firmware (cùng topic, cùng tên trường, cùng `boardId`), nên dashboard
+hiển thị số liệu live mà không cần cắm mạch.
+
+```bash
+pip install paho-mqtt
+python tools/simulate_board.py
+python tools/simulate_board.py --host 192.168.1.21 --interval 1.5
+```
+
+Ctrl+C để dừng; simulator sẽ phát `online=false` trước khi ngắt để dashboard biết
+board đã tắt. Lưu ý: chỉ chạy simulator khi **không** có ESP32 thật đang gửi dữ liệu,
+vì cả hai dùng cùng `boardId` và sẽ ghi đè lên nhau.
+
 Thông tin cấu hình tham khảo tại `BackEnd/.env.example` và `ai/.env.example`. Không đưa token, mật khẩu hoặc khóa truy cập thật lên repository.
 
 ### Cấu hình thông báo (Telegram và Discord)

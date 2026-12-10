@@ -2,7 +2,37 @@
 import { mockHouses, SwiftletHouse } from '../data/mockData';
 import { ApiResponse, TelemetryPoint, LatestTelemetry } from '../types/telemetry';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api/v1";
+// Thành viên khác truy cập dashboard qua IP LAN của máy chủ. Nếu hardcode
+// "localhost" thì trình duyệt của họ sẽ gọi vào chính máy họ -> backend hỏng.
+// Vì vậy mặc định dùng host của trang đang mở (window.location.hostname) để
+// cùng máy tính và cùng thành viên trong LAN đều hoạt động.
+function resolveApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL;
+  if (configured) {
+    return configured;
+  }
+  if (typeof window === "undefined") {
+    // Render phía server: không có window.location, dùng host của backend.
+    return "http://localhost:8080/api/v1";
+  }
+  const protocol = window.location.protocol === "https:" ? "https" : "http";
+  return `${protocol}://${window.location.hostname}:8080/api/v1`;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
+
+/** WebSocket/STOMP URL theo đúng host đang truy cập, để LAN không bị trỏ về localhost. */
+export function resolveWsUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_WS_URL;
+  if (configured) {
+    return configured;
+  }
+  if (typeof window === "undefined") {
+    return "ws://localhost:8080/ws-swiftlet";
+  }
+  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${scheme}://${window.location.hostname}:8080/ws-swiftlet`;
+}
 
 // Hàm helper lấy token linh hoạt từ cả localStorage (Ghi nhớ) và sessionStorage (Không ghi nhớ)
 export function authHeaders(): HeadersInit {

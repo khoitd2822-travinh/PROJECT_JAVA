@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Client } from "@stomp/stompjs";
-import { birdApi, farmApi } from "../lib/api";
+import { birdApi, farmApi, resolveWsUrl } from "../lib/api";
 
 interface Device {
   id: number;
@@ -62,7 +62,7 @@ export default function AdminDashboard() {
 
   // Kết nối WebSocket (STOMP) real-time cho Alerts và Device Status / ACK
   useEffect(() => {
-    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8080/ws-swiftlet";
+    const wsUrl = resolveWsUrl();
     const stompClient = new Client({
       brokerURL: wsUrl,
       reconnectDelay: 5000,
