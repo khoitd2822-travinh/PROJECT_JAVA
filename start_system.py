@@ -5,7 +5,7 @@ start_system.py - Khoi dong TOAN BO he thong SwiftletCare bang 1 lenh duy nhat.
 Quy trinh tu dong:
   1. Tu dong nhan dien IP LAN + Wi-Fi SSID + mat khau cua may dang chay
      va dong bo file local (.local.h).
-  2. Bat Docker Compose (EMQX, TimescaleDB, Redis, Zenko S3) va cho cac cong san sang.
+  2. Bat Docker Compose (EMQX, TimescaleDB, Redis, RustFS S3) va cho cac cong san sang.
   3. Bat UDP Broker Discovery (cong 41234) de ESP32-Main trong mang LAN tu tim thay
      IP may nay ngay ca khi doi may ma khong cam USB.
   4. Quet cac thiet bi ESP32-Main / ESP32-CAM dang cam USB (tu dong cap nhat Wi-Fi + MQTT
@@ -340,7 +340,7 @@ INFRA_PORTS = [
     ("EMQX WebSocket", 8083),
     ("TimescaleDB", 5432),
     ("Redis", 6379),
-    ("Zenko S3", 9000),
+    ("RustFS S3", 9000),
 ]
 
 
@@ -356,6 +356,67 @@ def _swiftlet_containers_running() -> bool:
         return len(names) >= 4
     except Exception:
         return False
+
+
+def _s3_volume_needs_reset() -> bool:
+    """Detect an S3 data volume left behind by the old Zenko-based stack.
+
+    Docker named volumes survive image changes, so a teammate who ran the stack
+    before the RustFS switch still has `swiftletcare_s3_data` filled with the
+    Zenko layout (`localData/`, `localMetadata/`). RustFS cannot read that and
+    crash-loops with "File access denied". A genuine RustFS volume holds a
+    `.rustfs.sys` directory instead, so anything else is safe to discard: its
+    only contents are stale S3 objects, and alert snapshots are re-uploaded by
+    the camera pipeline.
+    """
+    probe = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "-v",
+            "swiftletcare_s3_data:/data",
+            "--entrypoint",
+            "sh",
+            "rustfs/rustfs:latest",
+            "-c",
+            "ls -A /data 2>/dev/null",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=120,
+    )
+    if probe.returncode != 0:
+        # Volume missing or image not pulled yet: nothing to migrate.
+        return False
+    entries = {
+        line.strip()
+        for line in probe.stdout.decode("utf-8", errors="replace").splitlines()
+        if line.strip()
+    }
+    if not entries:
+        return False
+    if ".rustfs.sys" in entries or ".rustfs" in entries:
+        return False
+    print("[DOCKER] Phat hien volume S3 dinh dang cu (Zenko); tao lai volume RustFS...")
+    return True
+
+
+def ensure_s3_volume_compatible() -> None:
+    if not _s3_volume_needs_reset():
+        return
+    subprocess.run(
+        ["docker", "compose", "rm", "-sf", "s3"],
+        cwd=str(ROOT_DIR / "docker"),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["docker", "volume", "rm", "swiftletcare_s3_data"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    print("[DOCKER] Da tao lai volume S3; backend se tao lai bucket khi khoi dong.")
 
 
 def ensure_docker_ready(skip: bool) -> bool:
@@ -381,7 +442,8 @@ def ensure_docker_ready(skip: bool) -> bool:
         print("[DOCKER] Tat ca 4 container ha tang da chay san -> bo qua docker compose.")
         return True
 
-    print("[DOCKER] Dang bat EMQX, TimescaleDB, Redis, Zenko S3...")
+    ensure_s3_volume_compatible()
+    print("[DOCKER] Dang bat EMQX, TimescaleDB, Redis, RustFS S3...")
     up = subprocess.run(["docker", "compose", "up", "-d"], cwd=str(ROOT_DIR / "docker"))
     if up.returncode != 0:
         print("[ERROR] docker compose up -d that bai.")
@@ -1088,7 +1150,7 @@ def main() -> int:
                     ai_env.setdefault("MQTT_PORT", str(broker_port))
                     ai_env.setdefault("S3_ENDPOINT", "http://localhost:9000")
                     ai_env.setdefault("S3_ACCESS_KEY", "123")
-                    ai_env.setdefault("S3_SECRET_KEY", "abc")
+                    ai_env.setdefault("S3_SECRET_KEY", "swiftlet123")
                     ai_env.setdefault("S3_BUCKET", "swiftlet-alerts")
                     if cam_ip:
                         ai_env["CAMERA_IP"] = cam_ip
@@ -1104,7 +1166,7 @@ def main() -> int:
         print("  Web Dashboard : http://localhost:%d" % fe_port)
         print("  BackEnd API   : http://localhost:8080")
         print("  EMQX Console  : http://localhost:18083  (admin / swiftlet123)")
-        print("  Zenko S3      : http://localhost:9000")
+        print("  RustFS S3     : http://localhost:9000  (web console :9001)")
         print(f"  LAN MQTT Host : {broker_host}:{broker_port}  (Wi-Fi: {wifi_ssid})")
         if ai_running:
             print("  Live Camera   : http://127.0.0.1:8090/stream (tu dong phat tren Dashboard)")

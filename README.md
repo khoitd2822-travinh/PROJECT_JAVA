@@ -106,7 +106,7 @@ Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lị
 | **Kênh cập nhật trực tiếp** | Spring WebSocket, STOMP                                |
 | **AI**                      | Python, Ultralytics YOLO, ByteTrack, OpenCV            |
 | **Firmware**                | C++, Arduino framework, PlatformIO                     |
-| **Lưu ảnh**                 | Zenko CloudServer tương thích S3, MinIO SDK            |
+| **Lưu ảnh**                 | RustFS (tương thích S3), MinIO SDK                     |
 | **Thông báo**               | Discord Bot API (JDA)                                  |
 | **Hạ tầng local**           | Docker Compose                                         |
 

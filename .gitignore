@@ -57,6 +57,14 @@ FrontEnd/.env.local
 ai/.env
 ai/src/*.log
 
+# Local run logs from start_system.py / manual dev runs
+BackEnd/*.log
+BackEnd/run*.log
+BackEnd/run*.err.log
+FrontEnd/*.log
+start_system*.log
+sim*.log
+
 # System & Media
 .DS_Store
 Thumbs.db
