@@ -128,6 +128,10 @@ static esp_err_t stream_handler(httpd_req_t *req) {
         return res;
     }
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
+    // Without this the browser happily reuses an old JPEG and the panel looks
+    // frozen on a frame from minutes ago.
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store, no-cache, must-revalidate");
+    httpd_resp_set_hdr(req, "Pragma", "no-cache");
 
     while (true) {
         fb = esp_camera_fb_get();
@@ -149,6 +153,8 @@ static esp_err_t stream_handler(httpd_req_t *req) {
         if (res != ESP_OK) {
             break;
         }
+        // Yield so the WiFi/httpd tasks keep running; a tight loop starves them
+        // and the socket stops draining.
         vTaskDelay(pdMS_TO_TICKS(10));
     }
     return res;
