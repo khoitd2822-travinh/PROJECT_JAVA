@@ -69,3 +69,5 @@ sim*.log
 .DS_Store
 Thumbs.db
 *.mp4
+# AI runtime snapshots (generated while the edge pipeline runs)
+ai/snapshots/
