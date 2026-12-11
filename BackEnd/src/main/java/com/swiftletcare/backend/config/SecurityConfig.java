@@ -1,8 +1,7 @@
 package com.swiftletcare.backend.config;
 
-import com.swiftletcare.backend.modules.auth.security.AuthTokenFilter;
-import com.swiftletcare.backend.modules.auth.security.UserDetailsServiceImpl;
-import jakarta.servlet.DispatcherType;
+import java.util.List;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -17,7 +16,10 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 
-import java.util.List;
+import com.swiftletcare.backend.modules.auth.security.AuthTokenFilter;
+import com.swiftletcare.backend.modules.auth.security.UserDetailsServiceImpl;
+
+import jakarta.servlet.DispatcherType;
 
 @Configuration
 @EnableWebSecurity

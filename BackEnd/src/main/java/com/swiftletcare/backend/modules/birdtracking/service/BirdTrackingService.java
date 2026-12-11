@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.List;
 import java.util.Map;
@@ -120,7 +121,7 @@ public class BirdTrackingService {
         if (repository.findByEventId(eventId).isPresent()) return;
         BirdTrackingLog logEntry = base(cameraId, eventId, body);
         logEntry.setEventType("THREAT_ALERT");
-        logEntry.setDescription(body.path("class").asText("unknown") + " confidence=" + body.path("confidence").asText(""));
+        logEntry.setDescription(alertDescription(body));
         String payloadKey = body.path("snapshotKey").isNull() ? null : body.path("snapshotKey").asText(null);
         logEntry.setSnapshotKey(payloadKey != null ? payloadKey : pendingImages.remove(eventId));
         if (saveIdempotently(logEntry)) {
@@ -307,6 +308,17 @@ public class BirdTrackingService {
     private static int requiredInt(JsonNode body, String field) {
         if (!body.has(field) || !body.path(field).canConvertToInt()) throw new IllegalArgumentException(field + " is required");
         return body.path(field).asInt();
+    }
+
+    private static String alertDescription(JsonNode body) {
+        String detectedClass = body.path("class").asText("động vật chưa xác định");
+        if (detectedClass.isBlank()) detectedClass = "động vật chưa xác định";
+        double confidence = body.path("confidence").asDouble(Double.NaN);
+        String confidenceText = Double.isFinite(confidence) && confidence >= 0 && confidence <= 1
+                ? String.format(Locale.ROOT, "%.0f%%", confidence * 100)
+                : "không xác định";
+        return "🚨 **CẢNH BÁO: Phát hiện " + detectedClass + " với độ tin cậy "
+                + confidenceText + " — vui lòng kiểm tra snapshot bên dưới!**";
     }
 
     private static String requiredEventId(JsonNode body) {

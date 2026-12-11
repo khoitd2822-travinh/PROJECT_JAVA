@@ -30,25 +30,27 @@ public class DiscordNotificationService implements AlertNotifier {
 
     @Override
     public boolean sendAlertWithImage(String text, String imageUrl) {
-        // The text carries the alert itself, so it must always be attempted: a
-        // missing or non-public image URL only costs us the picture, never the
-        // warning. Before this, an unconfigured S3_PUBLIC_ENDPOINT silently
-        // dropped the whole alert.
-        boolean textSent = sendText(text);
-        if (imageUrl == null || imageUrl.isBlank()) {
-            return textSent;
+        if (text == null || text.isBlank()) {
+            log.warn("Discord alert text was empty; message was not sent");
+            return false;
         }
+        // The text carries the alert itself: a missing or non-public image URL
+        // only costs us the picture, never the warning.
         if (isPublicHttpsUrl(imageUrl)) {
-            return sendImage(imageUrl) || textSent;
+            return sendToLinkedUsers(user -> user.openPrivateChannel().complete()
+                    .sendMessage(text)
+                    .setEmbeds(new EmbedBuilder().setImage(imageUrl).build())
+                    .complete());
         }
         // Discord cannot fetch a localhost/LAN URL, but the backend can: pull the
-        // bytes itself and upload them as an attachment. This makes snapshot
-        // alerts work without a public tunnel.
+        // bytes and upload them as an attachment so snapshot alerts still carry
+        // their picture without a public tunnel.
+        boolean textSent = sendText(text);
         boolean imageSent = sendImageBytes(fetchImage(imageUrl));
-        if (!imageSent) {
+        if (!imageSent && imageUrl != null && !imageUrl.isBlank()) {
             log.warn("Discord alert image could not be delivered; alert sent without the image");
         }
-        return imageSent || textSent;
+        return textSent || imageSent;
     }
 
     /**
