@@ -165,7 +165,24 @@ def pick_source(arg):
 
 # --------------------------------------------------------------------------- doc camera
 class LatestFrameReader:
-    """Doc camera/stream o thread rieng, luon giu khung MOI NHAT va tu noi lai khi mat tin hieu."""
+    """Doc camera/stream o thread rieng, luon giu khung MOI NHAT va tu noi lai khi mat tin hieu.
+
+    Vi sao can watchdog: khi ESP32-CAM reboot giua chung, socket TCP van o trang
+    thai Established nhung khong bao gio co byte nao nua. Driver FFmpeg giu nguyen
+    loi goi cap.read() vo han, nen bo dem `fails` ben duoi khong bao gio tang va
+    camera khong bao gio duoc noi lai. Da thu cac cach "chuan":
+      - cv2.CAP_PROP_OPEN_TIMEOUT_MSEC / CAP_PROP_READ_TIMEOUT_MSEC
+      - OPENCV_FFMPEG_CAPTURE_OPTIONS=rw_timeout;...
+    Ca hai deu khong co tac dung tren ban OpenCV Windows nay (do treo van ~91s).
+    Cach duy nhat hieu qua la tu goi release() tu thread khac: no pha vo read()
+    dang treo va vong lap doc co co hoi mo lai ket noi.
+    """
+
+    # Bao lau khong co khung moi thi coi nhu socket da chet (giay).
+    STALL_TIMEOUT_SEC = 15
+    # Kiem tra TCP truoc khi de OpenCV mo stream: neu camera khong toi duoc thi
+    # VideoCapture se treo ~91s moi tra ve.
+    CONNECT_PROBE_SEC = 3
 
     def __init__(self, source):
         self.source = source
@@ -173,23 +190,88 @@ class LatestFrameReader:
         self.frame = None
         self.seq = 0
         self.stopped = False
+        self._cap = None
+        self._cap_lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
+        threading.Thread(target=self._watchdog, daemon=True).start()
+
+    def _endpoint(self):
+        """Tra ve (host, port) cho nguon http(s), hoac None neu khong ap dung."""
+        if not isinstance(self.source, str) or "://" not in self.source:
+            return None
+        try:
+            from urllib.parse import urlsplit
+            parts = urlsplit(self.source)
+            if parts.scheme not in ("http", "https") or not parts.hostname:
+                return None
+            return parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
+        except ValueError:
+            return None
+
+    def _reachable(self):
+        endpoint = self._endpoint()
+        if endpoint is None:
+            return True
+        import socket
+        try:
+            with socket.create_connection(endpoint, timeout=self.CONNECT_PROBE_SEC):
+                return True
+        except OSError:
+            return False
+
+    def _watchdog(self):
+        last_seq = -1
+        last_change = time.monotonic()
+        while not self.stopped:
+            time.sleep(1)
+            with self.lock:
+                seq = self.seq
+            now = time.monotonic()
+            if seq != last_seq:
+                last_seq, last_change = seq, now
+                continue
+            if now - last_change < self.STALL_TIMEOUT_SEC:
+                continue
+            last_change = now
+            with self._cap_lock:
+                cap = self._cap
+            if cap is None:
+                continue
+            print(f"[CAM] Khong co khung moi trong {self.STALL_TIMEOUT_SEC}s,"
+                  " ngat ket noi de noi lai...")
+            try:
+                cap.release()      # pha vo cap.read() dang treo
+            except Exception:
+                pass
 
     def _run(self):
         while not self.stopped:
+            if not self._reachable():
+                print("[CAM] Khong toi duoc camera, thu lai sau 3s...")
+                time.sleep(3)
+                continue
+
             cap = cv2.VideoCapture(self.source)
             if not cap.isOpened():
                 print("[CAM] Khong mo duoc camera, thu lai sau 3s...")
+                cap.release()
                 time.sleep(3)
                 continue
+            with self._cap_lock:
+                self._cap = cap
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             print("[CAM] Da ket noi camera")
             fails = 0
             while not self.stopped:
-                ok, frame = cap.read()
+                try:
+                    ok, frame = cap.read()
+                except Exception:
+                    ok, frame = False, None
                 if not ok:
                     fails += 1
-                    if fails > 30:
+                    # Watchdog co the vua release() cap nay; doc lai se that bai
+                    # nhanh nen nguong thap la du de thoat ra mo ket noi moi.
+                    if fails > 10:
                         print("[CAM] Mat tin hieu, ket noi lai...")
                         break
                     time.sleep(0.02)
@@ -197,7 +279,12 @@ class LatestFrameReader:
                 fails = 0
                 with self.lock:
                     self.frame, self.seq = frame, self.seq + 1
-            cap.release()
+            with self._cap_lock:
+                self._cap = None
+            try:
+                cap.release()
+            except Exception:
+                pass
             time.sleep(2)
 
     def read(self):
