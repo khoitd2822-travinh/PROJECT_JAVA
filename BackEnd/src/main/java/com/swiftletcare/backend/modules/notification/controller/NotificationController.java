@@ -104,6 +104,19 @@ public class NotificationController {
                 "expiresInSeconds", DiscordLinkService.LINK_CODE_TTL_SECONDS));
     }
 
+    /**
+     * Tells the UI which channels can actually deliver right now. Telegram needs a
+     * bot token plus a public webhook, so on a local install it is unavailable and
+     * showing its link panel would only confuse people into chasing a broken flow.
+     */
+    @GetMapping("/channels")
+    public ResponseEntity<?> availableChannels() {
+        Map<String, Object> channels = new LinkedHashMap<>();
+        channels.put("telegram", telegramService.isConfigured());
+        channels.put("discord", discordService.isConfigured());
+        return ResponseEntity.ok(channels);
+    }
+
     @DeleteMapping("/discord/link")
     public ResponseEntity<?> unlinkDiscord(@AuthenticationPrincipal UserDetailsImpl user) {
         discordLinkService.unlinkUser(user.getId());

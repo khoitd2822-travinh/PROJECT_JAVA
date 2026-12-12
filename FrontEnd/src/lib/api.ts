@@ -122,6 +122,13 @@ export const authApi = {
 };
 
 export const telegramApi = {
+  async channels(): Promise<{ telegram: boolean; discord: boolean }> {
+    const res = await fetch(`${API_BASE_URL}/notification/channels`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error("Không kiểm tra được kênh thông báo");
+    return res.json();
+  },
   async linkStatus(): Promise<{ linked: boolean }> {
     const res = await fetch(`${API_BASE_URL}/notification/telegram/link-status`, {
       headers: authHeaders(),
