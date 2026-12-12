@@ -12,6 +12,10 @@ import java.util.concurrent.ThreadPoolExecutor;
 
 @Configuration
 public class AsyncConfig {
+    /**
+     * Client used for Telegram API calls. Timeouts are explicit so a slow or
+     * unreachable Telegram endpoint cannot tie up an alert-delivery thread.
+     */
     @Bean("telegramRestTemplate")
     public RestTemplate telegramRestTemplate(RestTemplateBuilder builder,
                                              @Value("${telegram.bot.connect-timeout:3s}") Duration connectTimeout,

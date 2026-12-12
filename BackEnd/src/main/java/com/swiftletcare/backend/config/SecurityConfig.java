@@ -1,11 +1,9 @@
 package com.swiftletcare.backend.config;
 
-import com.swiftletcare.backend.modules.auth.security.AuthTokenFilter;
-import com.swiftletcare.backend.modules.auth.security.UserDetailsServiceImpl;
-import jakarta.servlet.DispatcherType;
+import java.util.List;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -18,7 +16,10 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 
-import java.util.List;
+import com.swiftletcare.backend.modules.auth.security.AuthTokenFilter;
+import com.swiftletcare.backend.modules.auth.security.UserDetailsServiceImpl;
+
+import jakarta.servlet.DispatcherType;
 
 @Configuration
 @EnableWebSecurity
@@ -95,12 +96,8 @@ public class SecurityConfig {
                         .permitAll()
 
                         .requestMatchers(
-                                "/api/v1/auth/**")
-                        .permitAll()
-
-                        .requestMatchers(
-                                HttpMethod.POST,
-                                "/api/v1/telegram/webhook")
+                                "/api/v1/auth/**",
+                                "/api/v1/system/time")
                         .permitAll()
 
                         .requestMatchers(

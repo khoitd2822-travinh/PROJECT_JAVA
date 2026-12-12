@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { birdApi } from "../lib/api";
 import type { DeviceControls } from "../hooks/useDeviceControls";
 import TelegramNotificationSettings from "./TelegramNotificationSettings";
+import DiscordNotificationSettings from "./DiscordNotificationSettings";
 
 function commandResult(status?: string) {
   const labels: Record<string, string> = {
@@ -305,9 +306,9 @@ function formatDate(value: string) {
 }
 
 export function AlertsSection({
-  onOpenTelegram,
+  onOpenDiscord,
 }: {
-  onOpenTelegram: () => void;
+  onOpenDiscord: () => void;
 }) {
   const [logs, setLogs] = useState<EventLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -459,9 +460,9 @@ export function AlertsSection({
         </div>
       </div>
 
-      <div className="ops-telegram-banner">
+      <div className="ops-discord-banner">
         <div>
-          <strong>Nhận cảnh báo qua Telegram</strong>
+          <strong>Nhận cảnh báo qua Discord</strong>
           <p>
             Liên kết tài khoản để nhận thông báo và ảnh khi
             hệ thống gửi cảnh báo.
@@ -470,9 +471,9 @@ export function AlertsSection({
 
         <button
           className="ops-primary"
-          onClick={onOpenTelegram}
+          onClick={onOpenDiscord}
         >
-          Thiết lập Telegram ↗
+          Thiết lập Discord ↗
         </button>
       </div>
 
@@ -639,23 +640,24 @@ export function AlertsSection({
   );
 }
 
-/* ======================== TELEGRAM ======================== */
+/* ==================== NOTIFICATION CHANNELS ==================== */
 
-export function TelegramSection() {
+export function NotificationChannelsSection() {
   return (
     <div className="work-tabs">
       <div className="ops-page-heading">
         <div>
-          <h2>Kết nối Telegram</h2>
+          <h2>Kết nối kênh thông báo</h2>
           <p>
             Quản lý kênh nhận cảnh báo cho tài khoản của bạn.
           </p>
         </div>
       </div>
 
-      <div className="ops-telegram-grid">
-        <div className="telegram-box">
+      <div className="ops-discord-grid">
+        <div className="discord-box">
           <TelegramNotificationSettings />
+          <DiscordNotificationSettings />
         </div>
 
         <aside className="ops-card ops-guide">
@@ -674,10 +676,11 @@ export function TelegramSection() {
             </li>
 
             <li>
-              <strong>Gửi mã cho bot Telegram</strong>
+              <strong>Liên kết kênh nhận cảnh báo</strong>
               <p>
-                Mở bot của hệ thống, gửi /start rồi gửi
-                nguyên mã vừa tạo.
+                Với Telegram: mở bot của hệ thống, gửi /start rồi gửi
+                nguyên mã vừa tạo. Với Discord: trong server đã thêm
+                bot, dùng lệnh /link kèm mã.
               </p>
             </li>
 
@@ -690,8 +693,10 @@ export function TelegramSection() {
           </ol>
 
           <p className="ops-footnote">
-            Mã dùng một lần và có thời hạn. Ảnh cảnh báo chỉ
-            được gửi khi hệ thống đã lưu và cung cấp được ảnh.
+            Mã dùng một lần và có thời hạn 10 phút. Với Discord, dùng
+            lệnh <strong>/link</strong> trong server đã thêm bot; với
+            Telegram, gửi mã cho bot. Ảnh cảnh báo chỉ được gửi khi hệ
+            thống đã lưu và cung cấp được ảnh.
           </p>
         </aside>
       </div>
@@ -1020,7 +1025,7 @@ function SectionStyles() {
         margin-top: 16px;
       }
 
-      .work-tabs .ops-telegram-banner {
+      .work-tabs .ops-discord-banner {
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -1033,7 +1038,7 @@ function SectionStyles() {
         margin-bottom: 22px;
       }
 
-      .work-tabs .ops-telegram-banner strong {
+      .work-tabs .ops-discord-banner strong {
         font-size: 15px;
         color: #3730a3;
       }
@@ -1163,14 +1168,14 @@ function SectionStyles() {
         color: #475569;
       }
 
-      .work-tabs .ops-telegram-grid {
+      .work-tabs .ops-discord-grid {
         display: grid;
         grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
         gap: 20px;
         align-items: start;
       }
 
-      .work-tabs .telegram-box .panel {
+      .work-tabs .discord-box .panel {
         box-sizing: border-box;
         max-width: none !important;
         width: 100%;
@@ -1181,11 +1186,16 @@ function SectionStyles() {
         background: #fff;
       }
 
-      .work-tabs .telegram-box .panel-heading {
+      /* Stacked channel panels (Telegram, Discord) need breathing room. */
+      .work-tabs .discord-box .panel + .panel {
+        margin-top: 20px;
+      }
+
+      .work-tabs .discord-box .panel-heading {
         margin-bottom: 20px;
       }
 
-      .work-tabs .telegram-box .text-button {
+      .work-tabs .discord-box .text-button {
         display: inline-block;
         background: #4f46e5;
         border: 1px solid #4f46e5;
@@ -1197,7 +1207,7 @@ function SectionStyles() {
         text-decoration: none;
       }
 
-      .work-tabs .telegram-box p[role="status"] {
+      .work-tabs .discord-box p[role="status"] {
         margin-top: 16px;
         padding: 12px;
         border-radius: 8px;
@@ -1205,7 +1215,7 @@ function SectionStyles() {
         color: #047857;
       }
 
-      .work-tabs .telegram-box p[role="alert"] {
+      .work-tabs .discord-box p[role="alert"] {
         margin-top: 16px;
         padding: 12px;
         border-radius: 8px;
@@ -1250,7 +1260,7 @@ function SectionStyles() {
           font-size: 24px;
         }
 
-        .work-tabs .ops-telegram-grid {
+        .work-tabs .ops-discord-grid {
           grid-template-columns: 1fr;
         }
       }

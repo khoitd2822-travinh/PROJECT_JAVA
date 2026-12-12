@@ -24,6 +24,7 @@ static char cfgWifiSsid[65] = WIFI_SSID;
 static char cfgWifiPassword[65] = WIFI_PASSWORD;
 static char cfgMqttHost[65] = MQTT_HOST;
 static uint16_t cfgMqttPort = MQTT_PORT;
+static uint16_t cfgBackendPort = BACKEND_PORT;
 
 String serialCfgBuffer;
 bool discoveryUdpReady = false;
@@ -62,6 +63,7 @@ String webToken;
 unsigned long lastSample = 0;
 unsigned long lastHeartbeat = 0;
 unsigned long lastWifiAttempt = 0;
+unsigned long lastTimeSyncAttempt = 0;
 unsigned long lastMqttAttempt = 0;
 unsigned long lastSensorInit = 0;
 
@@ -89,6 +91,49 @@ uint64_t epochMillis() {
   }
   return uint64_t(tv.tv_sec) * 1000ULL
          + uint64_t(tv.tv_usec) / 1000ULL;
+}
+
+// Ask the backend for its clock and apply it. Returns true when the board clock
+// is set. Used because NTP/UDP 123 is often blocked while HTTP to the backend
+// already works (MQTT reaches the same host). A raw WiFiClient request keeps
+// this small enough to fit the flash budget, unlike HTTPClient.
+bool syncTimeFromBackend() {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  if (strcmp(cfgMqttHost, "localhost") == 0
+      || strcmp(cfgMqttHost, "127.0.0.1") == 0
+      || cfgMqttHost[0] == '\0') {
+    return false;
+  }
+  WiFiClient client;
+  client.setTimeout(4000);
+  if (!client.connect(cfgMqttHost, cfgBackendPort)) return false;
+  client.print(String("GET /api/v1/system/time HTTP/1.0\r\nHost: ")
+               + cfgMqttHost + "\r\nConnection: close\r\n\r\n");
+
+  bool ok = false;
+  unsigned long deadline = millis() + 5000;
+  while (client.connected() && millis() < deadline) {
+    String line = client.readStringUntil('\n');
+    line.trim();
+    // The body is a single JSON line; look for epochMillis in it.
+    int key = line.indexOf("\"epochMillis\"");
+    if (key >= 0) {
+      int colon = line.indexOf(':', key);
+      if (colon > 0) {
+        uint64_t epochMs = strtoull(line.c_str() + colon + 1, nullptr, 10);
+        if (epochMs > 0) {
+          timeval tv;
+          tv.tv_sec = time_t(epochMs / 1000ULL);
+          tv.tv_usec = suseconds_t((epochMs % 1000ULL) * 1000ULL);
+          ok = settimeofday(&tv, nullptr) == 0;
+        }
+      }
+      break;
+    }
+    if (line.length() == 0 && client.peek() == -1) break;
+  }
+  client.stop();
+  return ok;
 }
 
 int targetIndex(const String &target) {
@@ -517,6 +562,16 @@ void maintainConnections() {
     Serial.println(WiFi.localIP());
 
     configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  }
+
+  // NTP is blocked on many corporate networks, and without a clock every
+  // actuation command is rejected with "Clock not synchronized". Fall back to
+  // the backend clock over HTTP (same host/port as MQTT) until time is set.
+  if (epochMillis() == 0 && now - lastTimeSyncAttempt >= 10000) {
+    lastTimeSyncAttempt = now;
+    if (syncTimeFromBackend()) {
+      Serial.println("[TIME] Synced from backend");
+    }
   }
 
   if (!timeReadyReported && epochMillis() != 0) {

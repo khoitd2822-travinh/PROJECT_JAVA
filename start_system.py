@@ -5,7 +5,7 @@ start_system.py - Khoi dong TOAN BO he thong SwiftletCare bang 1 lenh duy nhat.
 Quy trinh tu dong:
   1. Tu dong nhan dien IP LAN + Wi-Fi SSID + mat khau cua may dang chay
      va dong bo file local (.local.h).
-  2. Bat Docker Compose (EMQX, TimescaleDB, Redis, Zenko S3) va cho cac cong san sang.
+  2. Bat Docker Compose (EMQX, TimescaleDB, Redis, RustFS S3) va cho cac cong san sang.
   3. Bat UDP Broker Discovery (cong 41234) de ESP32-Main trong mang LAN tu tim thay
      IP may nay ngay ca khi doi may ma khong cam USB.
   4. Quet cac thiet bi ESP32-Main / ESP32-CAM dang cam USB (tu dong cap nhat Wi-Fi + MQTT
@@ -69,14 +69,85 @@ def http_status(url: str, timeout: float = 2.0) -> int | None:
         return None
 
 
+def http_body(url: str, timeout: float = 2.0) -> str | None:
+    """Return the response body, or None when the request did not succeed."""
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.read().decode("utf-8", errors="replace")
+        except Exception:
+            return None
+    except Exception:
+        return None
+
+
 def backend_is_ready() -> bool:
     code = http_status("http://127.0.0.1:8080/api/v1/auth/login", timeout=1.5)
     return code is not None and code < 500
 
 
+FRONTEND_PORT = 3000
+
+
 def frontend_is_ready() -> bool:
-    code = http_status("http://127.0.0.1:3000/", timeout=1.5)
-    return code is not None and code < 500
+    """True only when the default frontend port is serving THIS dashboard."""
+    return frontend_ready_on(FRONTEND_PORT)
+
+
+def port_in_use(port: int) -> bool:
+    return tcp_open("127.0.0.1", port, timeout=0.5)
+
+
+def port_owner_is_ours(port: int) -> bool:
+    """True when the listener on this port is our own dashboard.
+
+    --restart kills whatever holds the frontend port. On a shared machine that
+    port is often owned by an unrelated project, so only kill when the listener
+    actually answers as our dashboard; otherwise we would stop someone else's app.
+    """
+    return frontend_ready_on(port)
+
+
+def frontend_ready_on(port: int) -> bool:
+    """True only when this port is serving THIS dashboard.
+
+    A bare HTTP 200 is not enough: another project on the same machine can hold
+    the port, and treating that as our frontend makes the launcher skip starting
+    the real one, leaving the user on a completely different application. So the
+    rendered page must carry our own marker.
+
+    A cold Next.js dev server compiles /login on first request, which can take a
+    few seconds, so the timeout is generous and / is tried as a fallback.
+    """
+    base = f"http://127.0.0.1:{port}"
+    for path in ("/login", "/"):
+        body = http_body(f"{base}{path}", timeout=5.0)
+        if body is not None and "SwiftletCare" in body:
+            return True
+    return False
+
+
+def choose_frontend_port(preferred: int) -> int:
+    """Pick the preferred port, or the next free one when it is taken by someone else.
+
+    The port can be held by an unrelated project on the same machine. Bumping the
+    port keeps our frontend startable instead of failing with EADDRINUSE, and the
+    launcher tells the user which URL it opened.
+    """
+    if not port_in_use(preferred):
+        return preferred
+    for candidate in range(preferred + 1, preferred + 20):
+        if not port_in_use(candidate):
+            print(
+                f"[FE] Cong {preferred} dang bi ung dung khac chiem; "
+                f"dung cong {candidate} cho dashboard."
+            )
+            return candidate
+    print(f"[FE] Khong tim duoc cong trong tu {preferred} den {preferred + 19}.")
+    return preferred
 
 
 def wait_until(
@@ -215,6 +286,22 @@ def terminate_process_tree(proc: subprocess.Popen) -> None:
             pass
 
 
+def emit(tag: str, message: str) -> None:
+    """Print one prefixed log line without ever crashing on an unencodable char.
+
+    Child tools (Next.js, Maven, Python) emit characters like the U+25B2 arrow
+    that the Windows console code page (cp1258/cp437) cannot encode. A plain
+    print() would then raise UnicodeEncodeError inside the log pump thread and
+    silently kill log forwarding for that service.
+    """
+    line = f"[{tag}] {message}"
+    try:
+        print(line)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(line.encode(encoding, errors="replace").decode(encoding, errors="replace"))
+
+
 def spawn_prefixed(tag: str, cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> subprocess.Popen:
     creationflags = 0
     start_new_session = False
@@ -242,7 +329,7 @@ def spawn_prefixed(tag: str, cmd: list[str], cwd: Path, env: dict[str, str] | No
         for line in proc.stdout:
             clean = line.rstrip("\r\n")
             if clean:
-                print(f"[{tag}] {clean}")
+                emit(tag, clean)
 
     threading.Thread(target=pump, name=f"log-{tag}", daemon=True).start()
     return proc
@@ -253,7 +340,7 @@ INFRA_PORTS = [
     ("EMQX WebSocket", 8083),
     ("TimescaleDB", 5432),
     ("Redis", 6379),
-    ("Zenko S3", 9000),
+    ("RustFS S3", 9000),
 ]
 
 
@@ -269,6 +356,67 @@ def _swiftlet_containers_running() -> bool:
         return len(names) >= 4
     except Exception:
         return False
+
+
+def _s3_volume_needs_reset() -> bool:
+    """Detect an S3 data volume left behind by the old Zenko-based stack.
+
+    Docker named volumes survive image changes, so a teammate who ran the stack
+    before the RustFS switch still has `swiftletcare_s3_data` filled with the
+    Zenko layout (`localData/`, `localMetadata/`). RustFS cannot read that and
+    crash-loops with "File access denied". A genuine RustFS volume holds a
+    `.rustfs.sys` directory instead, so anything else is safe to discard: its
+    only contents are stale S3 objects, and alert snapshots are re-uploaded by
+    the camera pipeline.
+    """
+    probe = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "-v",
+            "swiftletcare_s3_data:/data",
+            "--entrypoint",
+            "sh",
+            "rustfs/rustfs:latest",
+            "-c",
+            "ls -A /data 2>/dev/null",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=120,
+    )
+    if probe.returncode != 0:
+        # Volume missing or image not pulled yet: nothing to migrate.
+        return False
+    entries = {
+        line.strip()
+        for line in probe.stdout.decode("utf-8", errors="replace").splitlines()
+        if line.strip()
+    }
+    if not entries:
+        return False
+    if ".rustfs.sys" in entries or ".rustfs" in entries:
+        return False
+    print("[DOCKER] Phat hien volume S3 dinh dang cu (Zenko); tao lai volume RustFS...")
+    return True
+
+
+def ensure_s3_volume_compatible() -> None:
+    if not _s3_volume_needs_reset():
+        return
+    subprocess.run(
+        ["docker", "compose", "rm", "-sf", "s3"],
+        cwd=str(ROOT_DIR / "docker"),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["docker", "volume", "rm", "swiftletcare_s3_data"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    print("[DOCKER] Da tao lai volume S3; backend se tao lai bucket khi khoi dong.")
 
 
 def ensure_docker_ready(skip: bool) -> bool:
@@ -294,7 +442,8 @@ def ensure_docker_ready(skip: bool) -> bool:
         print("[DOCKER] Tat ca 4 container ha tang da chay san -> bo qua docker compose.")
         return True
 
-    print("[DOCKER] Dang bat EMQX, TimescaleDB, Redis, Zenko S3...")
+    ensure_s3_volume_compatible()
+    print("[DOCKER] Dang bat EMQX, TimescaleDB, Redis, RustFS S3...")
     up = subprocess.run(["docker", "compose", "up", "-d"], cwd=str(ROOT_DIR / "docker"))
     if up.returncode != 0:
         print("[ERROR] docker compose up -d that bai.")
@@ -305,6 +454,48 @@ def ensure_docker_ready(skip: bool) -> bool:
             return False
     print("[DOCKER] Tat ca 4 container ha tang da san sang.")
     return True
+
+
+def ensure_bootstrap_data() -> None:
+    """Seed the rows the dashboard needs (zone + default actuators + owner role).
+
+    Init scripts under docker/timescaledb/init-scripts only run on a brand-new
+    volume, so teammates with an existing database would otherwise have devices
+    but no zone, leaving an empty dashboard. Re-applying the same idempotent
+    script at startup fixes both cases.
+    """
+    if not shutil.which("docker"):
+        return
+
+    script = ROOT_DIR / "docker" / "timescaledb" / "init-scripts" / "02_seed_bootstrap.sql"
+    if not script.exists():
+        return
+
+    try:
+        with script.open("rb") as handle:
+            subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    "swiftlet-timescaledb",
+                    "psql",
+                    "-U",
+                    "swiftlet",
+                    "-d",
+                    "swiftlet",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-q",
+                ],
+                stdin=handle,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+            )
+    except Exception:
+        # Seeding is best-effort: a failure here must not block startup.
+        pass
 
 
 def ensure_timescale_hypertable() -> None:
@@ -666,7 +857,7 @@ def print_check_report(net: dict[str, object]) -> None:
     print(f"  Redis (6379) : {'UP' if tcp_open('127.0.0.1', 6379) else 'DOWN'}")
     print(f"  S3 (9000)    : {'UP' if tcp_open('127.0.0.1', 9000) else 'DOWN'}")
     print(f"  BackEnd 8080 : {'UP' if backend_is_ready() else 'DOWN'}")
-    print(f"  FrontEnd 3000: {'UP' if frontend_is_ready() else 'DOWN'}")
+    print(f"  FrontEnd {FRONTEND_PORT}: {'UP' if frontend_is_ready() else 'DOWN'}")
     print(f"  Cam/AI 8090  : {'UP' if tcp_open('127.0.0.1', 8090) else 'DOWN'}")
     print(f"  AI Model     : {'OK' if (ROOT_DIR / 'ai' / 'models' / 'best.pt').exists() else 'MISSING (dung camera tho :8090)'}")
     warnings = usb_prov.detect_windows_usb_uart_issues()
@@ -875,16 +1066,25 @@ def main() -> int:
             print("[BE] BackEnd san sang tai http://localhost:8080")
 
         ensure_timescale_hypertable()
+        ensure_bootstrap_data()
 
-        # 5. FrontEnd (:3000)
+        # 5. FrontEnd
         fe_dir = ROOT_DIR / "FrontEnd"
-        if args.restart:
-            kill_listeners_on_port(3000)
+        if args.restart and port_owner_is_ours(FRONTEND_PORT):
+            kill_listeners_on_port(FRONTEND_PORT)
             time.sleep(1.0)
+        elif args.restart:
+            print(
+                f"[FE] Cong {FRONTEND_PORT} dang do ung dung khac phuc vu; "
+                "khong tat de tranh anh huong du an khac."
+            )
 
+        fe_port = FRONTEND_PORT
         if frontend_is_ready():
-            print("[FE] FrontEnd da chay san tai http://localhost:3000")
+            print(f"[FE] FrontEnd da chay san tai http://localhost:{fe_port}")
         else:
+            if port_in_use(FRONTEND_PORT):
+                fe_port = choose_frontend_port(FRONTEND_PORT)
             if not eb.ensure_runtime_tool(
                 "npm",
                 "Node.js LTS",
@@ -899,12 +1099,19 @@ def main() -> int:
                 if subprocess.run([npm_cmd, "install"], cwd=str(fe_dir)).returncode != 0:
                     print("[ERROR] npm install that bai.")
                     return 1
-            print("[FE] Dang khoi dong Next.js FrontEnd...")
-            fe_proc = spawn_prefixed("FE", [npm_cmd, "run", "dev"], fe_dir)
+            print(f"[FE] Dang khoi dong Next.js FrontEnd tren cong {fe_port}...")
+            fe_proc = spawn_prefixed(
+                "FE", [npm_cmd, "run", "dev", "--", "-p", str(fe_port)], fe_dir
+            )
             managed_procs.append(fe_proc)
-            if not wait_until(frontend_is_ready, 90.0, "FrontEnd :3000", proc=fe_proc):
+            if not wait_until(
+                lambda: frontend_ready_on(fe_port),
+                90.0,
+                f"FrontEnd :{fe_port}",
+                proc=fe_proc,
+            ):
                 return 1
-            print("[FE] FrontEnd san sang tai http://localhost:3000")
+            print(f"[FE] FrontEnd san sang tai http://localhost:{fe_port}")
 
         # 6. AI Edge / Live Camera Stream (:8090)
         ai_running = False
@@ -943,7 +1150,7 @@ def main() -> int:
                     ai_env.setdefault("MQTT_PORT", str(broker_port))
                     ai_env.setdefault("S3_ENDPOINT", "http://localhost:9000")
                     ai_env.setdefault("S3_ACCESS_KEY", "123")
-                    ai_env.setdefault("S3_SECRET_KEY", "abc")
+                    ai_env.setdefault("S3_SECRET_KEY", "swiftlet123")
                     ai_env.setdefault("S3_BUCKET", "swiftlet-alerts")
                     if cam_ip:
                         ai_env["CAMERA_IP"] = cam_ip
@@ -956,10 +1163,10 @@ def main() -> int:
         print("\n" + "=" * 72)
         print("SwiftletCare DA SAN SANG!")
         print("=" * 72)
-        print("  Web Dashboard : http://localhost:3000")
+        print("  Web Dashboard : http://localhost:%d" % fe_port)
         print("  BackEnd API   : http://localhost:8080")
         print("  EMQX Console  : http://localhost:18083  (admin / swiftlet123)")
-        print("  Zenko S3      : http://localhost:9000")
+        print("  RustFS S3     : http://localhost:9000  (web console :9001)")
         print(f"  LAN MQTT Host : {broker_host}:{broker_port}  (Wi-Fi: {wifi_ssid})")
         if ai_running:
             print("  Live Camera   : http://127.0.0.1:8090/stream (tu dong phat tren Dashboard)")
@@ -967,7 +1174,7 @@ def main() -> int:
 
         if not args.no_browser:
             try:
-                webbrowser.open("http://localhost:3000")
+                webbrowser.open(f"http://localhost:{fe_port}")
             except Exception:
                 pass
 

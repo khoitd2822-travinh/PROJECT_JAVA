@@ -160,7 +160,28 @@ public class TelemetryProcessingService {
             return;
         }
 
-        // 6. Tao du lieu realtime.
+        // 6. Du lieu realtime chi sinh tu topic telemetry.
+        // Heartbeat chi de bao "board con song", khong mang y nghia ve cam bien.
+        // Neu ghi de LATEST_KEY bang heartbeat thi mot board gui heartbeat thieu
+        // truong se xoa mat so lieu that vua nhan, va dashboard mat so lieu.
+        if (history) {
+            publishRealtime(dto, receivedAt);
+        }
+
+        // 7. Cap nhat Redis online rieng (ca telemetry lan heartbeat deu bao song).
+        try {
+            redis.opsForValue().set(
+                    LIVE_KEY,
+                    dto.getBootId(),
+                    LIVE_TTL);
+
+        } catch (RuntimeException exception) {
+            log.error("Loi Redis khi cap nhat trang thai online", exception);
+        }
+    }
+
+    private void publishRealtime(TelemetryPayloadDTO dto, Instant receivedAt) {
+
         ObjectNode data;
         String json;
 
@@ -183,7 +204,7 @@ public class TelemetryProcessingService {
             return;
         }
 
-        // 7. Cap nhat Redis latest.
+        // Cap nhat Redis latest.
         try {
             redis.opsForValue().set(
                     LATEST_KEY,
@@ -194,18 +215,7 @@ public class TelemetryProcessingService {
             log.error("Loi Redis khi cap nhat latest telemetry", exception);
         }
 
-        // 8. Cap nhat Redis online rieng.
-        try {
-            redis.opsForValue().set(
-                    LIVE_KEY,
-                    dto.getBootId(),
-                    LIVE_TTL);
-
-        } catch (RuntimeException exception) {
-            log.error("Loi Redis khi cap nhat trang thai online", exception);
-        }
-
-        // 9. WebSocket doc lap voi Redis.
+        // WebSocket doc lap voi Redis.
         data.put("online", true);
         data.put("stale", false);
 

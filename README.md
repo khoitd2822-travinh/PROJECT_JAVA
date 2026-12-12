@@ -13,7 +13,7 @@ _An Automated Environmental Control and Multi-Modal Health Monitoring System for
 ![Python](https://img.shields.io/badge/Python_AI-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![ESP32](https://img.shields.io/badge/ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
 
-**Giám sát môi trường · Điều khiển thiết bị · Camera AI · Đếm chim vào/ra · Cảnh báo Telegram**
+**Giám sát môi trường · Điều khiển thiết bị · Camera AI · Đếm chim vào/ra · Cảnh báo Discord**
 
 </div>
 
@@ -59,7 +59,7 @@ Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lị
 
 - Đăng ký, đăng nhập bằng email.
 - Xác thực JWT và kiểm tra vai trò người dùng.
-- Liên kết tài khoản Telegram để nhận cảnh báo.
+- Liên kết tài khoản Discord để nhận cảnh báo.
 - Cấp đường dẫn xem ảnh có thời hạn.
 
 ---
@@ -87,7 +87,7 @@ Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lị
                        │
                  Theo dõi / Điều khiển
 
-       Backend ── Cảnh báo ──► Telegram
+       Backend ── Cảnh báo ──► Discord
 ```
 
 **ESP32 chính** phụ trách cảm biến và điều khiển. **ESP32-CAM** cung cấp hình ảnh, còn **Python AI** thực hiện nhận diện và đếm. Backend quản lý dữ liệu, lệnh và thông báo; dashboard tập trung các chức năng cho người dùng.
@@ -106,8 +106,8 @@ Dự án hướng tới giảm thao tác kiểm tra thủ công, lưu lại lị
 | **Kênh cập nhật trực tiếp** | Spring WebSocket, STOMP                                |
 | **AI**                      | Python, Ultralytics YOLO, ByteTrack, OpenCV            |
 | **Firmware**                | C++, Arduino framework, PlatformIO                     |
-| **Lưu ảnh**                 | Zenko CloudServer tương thích S3, MinIO SDK            |
-| **Thông báo**               | Telegram Bot API                                       |
+| **Lưu ảnh**                 | RustFS (tương thích S3), MinIO SDK                     |
+| **Thông báo**               | Discord Bot API (JDA)                                  |
 | **Hạ tầng local**           | Docker Compose                                         |
 
 ---
@@ -199,13 +199,80 @@ Trình khởi động hỗ trợ chuẩn bị dịch vụ và cấu hình thiế
 | Video AI   | `http://127.0.0.1:8090/stream`        |
 | Camera gốc | `http://swiftlet-cam.local:81/stream` |
 
+Nếu cổng 3000 đang bị một ứng dụng khác chiếm, trình khởi động tự chọn cổng trống
+kế tiếp (3002, 3003, …) và in ra URL thật ở bảng tổng kết, ví dụ
+`Web Dashboard : http://localhost:3002`. Hãy dùng đúng URL mà nó in ra.
+
+### Cho thành viên khác trong LAN truy cập
+
+Dashboard không khóa vào `localhost`: nó tự gọi backend theo đúng hostname mà trình
+duyệt đang mở, nên máy khác trong cùng mạng Wi-Fi vào được bằng IP LAN của máy chủ.
+
+1. Tìm IP LAN của máy chủ (ví dụ `192.168.1.21`):
+
+   ```powershell
+   ipconfig
+   ```
+
+2. Mở trên máy thành viên: `http://192.168.1.21:<cổng dashboard>`.
+3. Mỗi thành viên tự đăng ký tài khoản riêng ở trang **Đăng ký**, hoặc dùng chung
+   một tài khoản. Mọi tài khoản đăng ký mới đều nhận vai trò `ROLE_OWNER` và vào
+   được dashboard, điều khiển thiết bị và xem telemetry.
+
+Nếu máy khác không vào được, kiểm tra Windows Firewall đang cho phép cổng dashboard
+và `8080`. Dữ liệu seed (khu nuôi + 5 thiết bị mặc định) được tạo tự động khi khởi
+động, nên dashboard không còn trống sau lần chạy đầu.
+
+### Chạy thử khi chưa có phần cứng ESP32
+
+`tools/simulate_board.py` giả lập board ESP32 và bơm telemetry vào MQTT đúng theo
+contract của firmware (cùng topic, cùng tên trường, cùng `boardId`), nên dashboard
+hiển thị số liệu live mà không cần cắm mạch.
+
+```bash
+pip install paho-mqtt
+python tools/simulate_board.py
+python tools/simulate_board.py --host 192.168.1.21 --interval 1.5
+```
+
+Ctrl+C để dừng; simulator sẽ phát `online=false` trước khi ngắt để dashboard biết
+board đã tắt. Lưu ý: chỉ chạy simulator khi **không** có ESP32 thật đang gửi dữ liệu,
+vì cả hai dùng cùng `boardId` và sẽ ghi đè lên nhau.
+
 Thông tin cấu hình tham khảo tại `BackEnd/.env.example` và `ai/.env.example`. Không đưa token, mật khẩu hoặc khóa truy cập thật lên repository.
+
+### Cấu hình thông báo (Telegram và Discord)
+
+Cả hai kênh đều **tuỳ chọn**. Chép `BackEnd/.env.example` thành `BackEnd/.env` rồi
+điền những gì bạn cần; kênh nào không có token thì tự động tắt và backend vẫn khởi
+động bình thường (telemetry, điều khiển thiết bị và dashboard không bị ảnh hưởng).
+
+```bash
+cp BackEnd/.env.example BackEnd/.env
+```
+
+- **Telegram**: tạo bot với `@BotFather`, đặt `TELEGRAM_BOT_TOKEN`.
+  Ở máy local không cần `TELEGRAM_WEBHOOK_URL`; chỉ đặt khi backend có tên miền công khai.
+- **Discord**: tạo bot trong Discord Developer Portal, đặt `DISCORD_BOT_TOKEN`.
+  Bật **Message Content Intent** để lệnh `/link` và `/unlink` hoạt động.
+- **Ảnh cảnh báo**: Discord và Telegram chỉ tải được ảnh qua URL HTTPS công khai.
+  Đặt `S3_PUBLIC_ENDPOINT` trỏ tới endpoint mà hai dịch vụ này truy cập được; để trống
+  thì phần chữ vẫn gửi được và ảnh sẽ bị bỏ qua (có log cảnh báo).
+
+Sau khi backend chạy, kiểm tra một kênh bằng endpoint test:
+
+```bash
+curl -X POST "http://localhost:8080/api/v1/notification/test-alert?message=test&imageUrl=https%3A%2F%2Fexample.com%2Fa.jpg&channel=all" \
+  -H "Authorization: Bearer <token>"
+```
+
+`channel` nhận `telegram`, `discord` hoặc `all` (mặc định).
 
 ---
 
 ## 📌 Hiện trạng và hướng phát triển
 
-Hệ thống đã có các luồng xử lý cảm biến, điều khiển có ACK, camera AI, lịch sử ảnh và Telegram. Mức độ ổn định phần cứng, độ chính xác AI và độ trễ cần được đánh giá qua thử nghiệm thực tế.
+Hệ thống đã có các luồng xử lý cảm biến, điều khiển có ACK, camera AI, lịch sử ảnh và Discord. Mức độ ổn định phần cứng, độ chính xác AI và độ trễ cần được đánh giá qua thử nghiệm thực tế.
 
 Một số giới hạn hiện tại:
 

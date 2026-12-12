@@ -35,7 +35,7 @@ def _load_config() -> dict[str, object]:
         "s3_endpoint": _normalize_endpoint(s3_endpoint),
         "s3_secure": os.environ.get("S3_SECURE", "").lower() == "true" or s3_endpoint.startswith("https://"),
         "s3_access_key": os.environ.get("S3_ACCESS_KEY", "123"),
-        "s3_secret_key": os.environ.get("S3_SECRET_KEY", "abc"),
+        "s3_secret_key": os.environ.get("S3_SECRET_KEY", "swiftlet123"),
         "s3_bucket": os.environ.get("S3_BUCKET", "swiftlet-alerts"),
         "mqtt_host": os.environ.get("MQTT_HOST", "localhost"),
         "mqtt_port": int(os.environ.get("MQTT_PORT", "1883")),

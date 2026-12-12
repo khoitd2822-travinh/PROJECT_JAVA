@@ -48,7 +48,7 @@ public class MinioStorageService {
             log.warn("⚠️ Không thể kiểm tra/tạo Bucket S3 [{}]", bucketName, exception);
         }
         if (publicEndpoint.isBlank()) {
-            log.warn("S3_PUBLIC_ENDPOINT is not configured; generated image URLs use the internal S3 endpoint and may not be reachable by Telegram");
+            log.warn("S3_PUBLIC_ENDPOINT is not configured; generated image URLs use the internal S3 endpoint and may not be reachable by Discord");
         }
     }
     //tao ra cai URL de xem anh tu MinIO ( link nay co han khoang 1 tieng)

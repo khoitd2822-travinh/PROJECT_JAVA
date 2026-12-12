@@ -2,30 +2,45 @@
 
 import { useEffect, useState } from "react";
 
-const DEFAULT_STREAM_URL =
-  process.env.NEXT_PUBLIC_AI_STREAM_URL ||
-  "http://127.0.0.1:8090/stream";
+// Two sources are available on the LAN: the annotated AI stream on :8090 (with
+// the virtual counting line, only when the AI Edge is running) and the raw
+// ESP32-CAM MJPEG on :81. Prefer the annotated one and fall back to raw video, so
+// the panel still shows something when the AI process is not running.
+// Resolved lazily because `window` does not exist during server rendering.
+function streamUrls(): string[] {
+  const configured = process.env.NEXT_PUBLIC_AI_STREAM_URL;
+  const host =
+    typeof window === "undefined" ? "localhost" : window.location.hostname;
+  const protocol =
+    typeof window === "undefined" ? "http:" : window.location.protocol;
+  const ai = configured || `${protocol}//${host}:8090/stream`;
+  return [ai, `${protocol}//${host}:81/stream`];
+}
 
 export default function CameraStream({
   fitVideo = false,
 }: {
   fitVideo?: boolean;
 }) {
-  const [inputUrl, setInputUrl] = useState(DEFAULT_STREAM_URL);
+  const [inputUrl, setInputUrl] = useState("");
   const [activeUrl, setActiveUrl] = useState("");
   const [manualStop, setManualStop] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [reconnecting, setReconnecting] = useState(false);
   const [error, setError] = useState("");
+  // Which candidate (annotated AI stream, then raw camera) is on screen.
+  const [sourceIndex, setSourceIndex] = useState(0);
 
   useEffect(() => {
-    setActiveUrl(DEFAULT_STREAM_URL);
+    const target = streamUrls()[0];
+    setInputUrl(target);
+    setActiveUrl(target);
   }, []);
 
   useEffect(() => {
     if (!reconnecting || manualStop) return;
     const timer = setTimeout(() => {
-      const target = (inputUrl.trim() || DEFAULT_STREAM_URL);
+      const target = (inputUrl.trim() || streamUrls()[0]);
       setActiveUrl(target);
       setRetryCount((n) => n + 1);
       setReconnecting(false);
@@ -82,15 +97,28 @@ export default function CameraStream({
               setReconnecting(false);
             }}
             onError={() => {
-              setActiveUrl("");
-              if (!manualStop) {
-                setReconnecting(true);
-                setError("Đang chờ tín hiệu camera, sẽ tự động kết nối lại...");
-              } else {
+              if (manualStop) {
+                setActiveUrl("");
                 setError(
                   "Không mở được video. Kiểm tra ESP32-CAM / start.bat rồi thử lại."
                 );
+                return;
               }
+              // Try the next source before giving up: annotated AI stream first,
+              // then the raw camera feed.
+              const candidates = streamUrls();
+              const next = sourceIndex + 1;
+              if (next < candidates.length) {
+                setSourceIndex(next);
+                setActiveUrl(candidates[next]);
+                setRetryCount((n) => n + 1);
+                setError("");
+                return;
+              }
+              setSourceIndex(0);
+              setActiveUrl("");
+              setReconnecting(true);
+              setError("Đang chờ tín hiệu camera, sẽ tự động kết nối lại...");
             }}
           />
         ) : (
@@ -112,7 +140,7 @@ export default function CameraStream({
           value={inputUrl}
           disabled={Boolean(activeUrl)}
           onChange={(event) => setInputUrl(event.target.value)}
-          placeholder="http://127.0.0.1:8090/stream"
+          placeholder="http://<camera-ip>:81/stream"
         />
 
         <button
