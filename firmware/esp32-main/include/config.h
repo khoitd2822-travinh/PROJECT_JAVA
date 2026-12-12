@@ -27,6 +27,11 @@
 #define MQTT_PORT 1883
 #endif
 
+// Backend HTTP port, used to fetch the server clock when NTP is blocked.
+#ifndef BACKEND_PORT
+#define BACKEND_PORT 8080
+#endif
+
 constexpr char BOARD_ID[] = "ESP32_ZONE_1";
 
 constexpr char TELEMETRY_TOPIC[] = "swiftlet/telemetry/1/1";

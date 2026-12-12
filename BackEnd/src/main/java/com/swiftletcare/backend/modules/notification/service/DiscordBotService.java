@@ -60,7 +60,11 @@ public class DiscordBotService extends ListenerAdapter {
                     .addEventListeners(this)
                     .build();
         } catch (RuntimeException exception) {
-            throw new IllegalStateException("Could not start Discord bot", exception);
+            // A bad token or a Discord outage must not stop the backend from serving
+            // telemetry, device control and Telegram alerts.
+            jda = null;
+            log.error("Could not start the Discord bot; Discord alerts are disabled ({})",
+                    exception.getClass().getSimpleName(), exception);
         }
     }
 

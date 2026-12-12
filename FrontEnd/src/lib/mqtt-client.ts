@@ -1,7 +1,10 @@
 import mqtt, { MqttClient } from 'mqtt';
 
 const MQTT_BROKER_URL =
-  process.env.NEXT_PUBLIC_MQTT_URL || 'ws://localhost:8083/mqtt';
+  process.env.NEXT_PUBLIC_MQTT_URL ||
+  (typeof window === "undefined"
+    ? "ws://localhost:8083/mqtt"
+    : `ws://${window.location.hostname}:8083/mqtt`);
 
 let client: MqttClient | null = null;
 

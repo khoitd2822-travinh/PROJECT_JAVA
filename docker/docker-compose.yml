@@ -40,21 +40,21 @@ services:
       - redis_data:/data
 
   s3:
-    image: zenko/cloudserver:latest
+    image: rustfs/rustfs:${RUSTFS_TAG:-latest}
     container_name: swiftlet-s3
     restart: unless-stopped
     ports:
-      - "9000:8000"
+      - "9000:9000"
+      - "9001:9001"
     environment:
-      S3DATASTORE: local
-      ENDPOINT: localhost
-      SCITYPE: local
-      ENDPOINT_PORT: "9000"
-      ACCESS_KEY_ID: "123"
-      SECRET_ACCESS_KEY: "abc"
+      # rustfs serves the S3 API on 9000 and a web console on 9001. The backend
+      # creates the `swiftlet-alerts` bucket on startup (MinioStorageService).
+      RUSTFS_ACCESS_KEY: "${S3_ACCESS_KEY:-123}"
+      RUSTFS_SECRET_KEY: "${S3_SECRET_KEY:-swiftlet123}"
+      RUSTFS_VOLUMES: /data
+      RUSTFS_OBS_LOGGER_LEVEL: warn
     volumes:
-      - s3_data:/usr/src/app/localData
-      - s3_meta:/usr/src/app/localMetadata
+      - s3_data:/data
 
 volumes:
   emqx_data:
@@ -62,4 +62,3 @@ volumes:
   timescale_data:
   redis_data:
   s3_data:
-  s3_meta:
